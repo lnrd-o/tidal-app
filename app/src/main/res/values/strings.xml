@@ -1029,6 +1029,13 @@
     <string name="path_mixer_explain">D\'JAI plays through its own mixer. The audio is resampled to 48 kHz and handled as floating point. While two tracks blend, the EQ of each one changes, so the signal is processed.</string>
     <string name="look_title">Appearance</string>
     <string name="look_section_player">Player</string>
+    <string name="look_section_fps">Animation frame rate</string>
+    <string name="look_fps_max">Screen maximum (%1$d fps)</string>
+    <string name="look_fps_max_text">The smoothest this screen can show.</string>
+    <string name="look_fps">%1$d fps</string>
+    <string name="look_fps_text">Less smooth, and easier on the battery.</string>
+    <string name="look_cover_edge">Edge-to-edge cover</string>
+    <string name="look_cover_edge_text">The cover and its animation reach the top of the screen, behind the status bar. Off, the top stays black behind the notifications and the cover is a square centred under it. For a phone held upright.</string>
     <string name="fx_title">Image effects</string>
     <string name="fx_summary">Draw the whole app as halftone dots, dither or a pixel mosaic</string>
     <string name="fx_needs_13">This phone shows the effect only in this preview: drawing the whole app through it needs Android 13 or later.</string>
@@ -1159,7 +1166,9 @@
     <string name="voice_wide_b_text">The sound below this stays in the middle, so the low end does not thin out.</string>
     <string name="voice_wide_c">Depth</string>
     <string name="voice_wide_c_text">Adds a short echo of the centre in the sides.</string>
-    <string name="spatial_title">Spatial sound</string>
+    <string name="track_downloaded">Downloaded</string>
+    <string name="cover_show_animation">Change what the cover shows</string>
+    <string name="spatial_title">Spatial audio</string>
     <string name="spatial_off">Off</string>
     <string name="spatial_off_text">The song plays in stereo, as it comes.</string>
     <string name="spatial_stage">Stage</string>
@@ -1176,7 +1185,7 @@
     <string name="spatial_dolby">Dolby</string>
     <string name="spatial_system_off">spatial audio is off in the system sound settings</string>
     <string name="spatial_unavailable">this output cannot spatialize sound</string>
-    <string name="spatial_menu">Spatial sound</string>
+    <string name="spatial_menu">Spatial audio</string>
     <string name="spatial_on_mode">On</string>
     <string name="stems_preparing">Preparing the %1$s for SCNet, only the first time…</string>
     <string name="spatial_ready">spatial audio ready</string>

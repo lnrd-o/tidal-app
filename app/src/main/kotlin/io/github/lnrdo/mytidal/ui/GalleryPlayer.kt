@@ -173,15 +173,16 @@ fun NowPlayingScreen(
     onArtist: (Track) -> Unit = {},
     onCredits: (Track) -> Unit = {},
     initialLyrics: Boolean = false,
+    onDownload: (Track) -> Unit = {},
 ) {
     val track = state.playback.track ?: return
-    if (state.settings.rounded) { NowPlayingRounded(state, vm, onClose, onQueue, onMenu, onAlbum, onArtist, onCredits, initialLyrics); return }
+    if (state.settings.rounded) { NowPlayingRounded(state, vm, onClose, onQueue, onMenu, onAlbum, onArtist, onCredits, initialLyrics, onDownload); return }
     // The classic player is a dark stage for the cover, also when the app is light: it is drawn in the dark scheme.
     if (!LocalAppTheme.current.dark) {
         val stage = appThemes.first()
         CompositionLocalProvider(LocalAppTheme provides stage) {
             MaterialTheme(colorScheme = stage.scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
-                NowPlayingScreen(state, vm, onClose, onQueue, onMenu, onAlbum, onArtist, onCredits, initialLyrics)
+                NowPlayingScreen(state, vm, onClose, onQueue, onMenu, onAlbum, onArtist, onCredits, initialLyrics, onDownload)
             }
         }
         return
@@ -263,13 +264,17 @@ fun NowPlayingScreen(
                                     val distance = ((pager.currentPage - page) + pager.currentPageOffsetFraction).absoluteValue
                                     var heart by remember { mutableIntStateOf(0) }
                                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - distance * .6f).coerceIn(.3f, 1f); val s = (1f - distance * .08f).coerceIn(.9f, 1f); scaleX = s; scaleY = s }
-                                        .pointerInput(pageTrack.id) {
+                                        .twoFingerTap { CoverVisual.next(); haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+                                        .pointerInput(pageTrack.id, CoverVisual.mode != CoverVisual.COVER) {
                                             detectTapGestures(
+                                                // With the animation on the cover, a tap goes to the next one.
+                                                onTap = if (CoverVisual.mode == CoverVisual.COVER) null else { _ -> vm.settings { it.copy(spectrumStyle = SpectrumStyle.of(it.spectrumStyle).next().id) } },
                                                 onDoubleTap = { vm.favorite(pageTrack); heart++; haptic.performHapticFeedback(HapticFeedbackType.LongPress); poke() },
                                                 onLongPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onCredits(pageTrack) },
                                             )
                                         }, contentAlignment = Alignment.Center) {
                                         TrackArtwork(pageTrack, stringResource(R.string.player_artwork, pageTrack.album), Modifier.size(coverSize))
+                                        if (page == currentIndex) { CoverShade(Modifier.size(coverSize)); CoverAnimation(state, accent, Modifier.size(coverSize)) }
                                         HeartBurst(heart)
                                         // The time to the next transition, on the cover of the song that plays.
                                         if (page == currentIndex) Box(Modifier.size(coverSize), contentAlignment = Alignment.BottomEnd) { TransitionCountdown() }

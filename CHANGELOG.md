@@ -4,6 +4,24 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-11-30
+
+### Added
+
+- Tap the cover with two fingers to see the audio animation in its place, again for the animation over the cover, and again for the cover alone. A tap with one finger changes the animation.
+- "Edge-to-edge cover" (Settings, Appearance, Rounded design): off, the top stays black behind the notifications and the cover is a square centred under it, as in the classic design.
+- Audio animations draw as fast as the screen shows (up to its maximum), with a choice of frame rate under Settings, Appearance.
+- Download in the player's menu (Rounded design), and Spatial audio in every song's menu.
+
+### Changed
+
+- "Spatial sound" is now called Spatial audio.
+
+### Fixed
+
+- The audio animation on the cover stuttered: it now draws outside the blurred backdrop, and rests while paused. The other analyzers use less too.
+- Shuffle played long lists such as the saved tracks in their own order after the first song.
+
 ## [1.1.2] - 2026-11-30
 
 ### Changed

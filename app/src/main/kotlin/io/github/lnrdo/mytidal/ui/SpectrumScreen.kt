@@ -79,11 +79,11 @@ fun SpectrumScreen(state: AppState, accent: Color = Color.White, onStyle: (Spect
                             Modifier.size(side).testTag("spectrum-artwork"), contentScale = ContentScale.Crop)
                     }
                 }
-                SpectrumAnalyzer(state.playback.playing, Modifier.weight(1f).fillMaxHeight().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = next), color = accent, columns = 96, rows = 26, fill = true, showScale = true, style = style)
+                SpectrumAnalyzer(state.playback.playing, Modifier.weight(1f).fillMaxHeight().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = next), color = accent, columns = 96, rows = 26, fill = true, showScale = true, style = style, fps = state.settings.animationFps)
             } else Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
                 Header(state, track?.title, track?.artist, onClose)
                 Spacer(Modifier.height(24.dp))
-                SpectrumAnalyzer(state.playback.playing, Modifier.weight(1f).fillMaxWidth().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = next), color = accent, columns = 40, rows = 44, fill = true, showScale = true, style = style)
+                SpectrumAnalyzer(state.playback.playing, Modifier.weight(1f).fillMaxWidth().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = next), color = accent, columns = 40, rows = 44, fill = true, showScale = true, style = style, fps = state.settings.animationFps)
             }
         }
     }

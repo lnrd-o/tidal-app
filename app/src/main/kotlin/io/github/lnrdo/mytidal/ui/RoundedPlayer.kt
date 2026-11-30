@@ -32,6 +32,9 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -104,6 +107,7 @@ fun NowPlayingRounded(
     onArtist: (Track) -> Unit,
     onCredits: (Track) -> Unit,
     initialLyrics: Boolean,
+    onDownload: (Track) -> Unit = {},
 ) {
     val track = state.playback.track ?: return
     // Only the player takes its colours from the cover, in light and in dark; the rest of the app stays plain. The sheets that it opens share them.
@@ -111,7 +115,7 @@ fun NowPlayingRounded(
     val dark = LocalAppTheme.current.dark
     val scheme = remember(seed, dark) { coverScheme(seed, dark) }
     MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
-        RoundedPlayerBody(state, vm, onClose, onQueue, onMenu, onAlbum, onArtist, onCredits, initialLyrics)
+        RoundedPlayerBody(state, vm, onClose, onQueue, onMenu, onAlbum, onArtist, onCredits, initialLyrics, onDownload)
     }
 }
 
@@ -128,6 +132,7 @@ private fun RoundedPlayerBody(
     onArtist: (Track) -> Unit,
     onCredits: (Track) -> Unit,
     initialLyrics: Boolean,
+    onDownload: (Track) -> Unit,
 ) {
     val track = state.playback.track ?: return
     var lyrics by rememberSaveable { mutableStateOf(initialLyrics) }
@@ -152,9 +157,11 @@ private fun RoundedPlayerBody(
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as DialogWindowProvider).window
         val darkTheme = LocalAppTheme.current.dark
-        LaunchedEffect(darkTheme) {
+        val screen = androidx.compose.ui.platform.LocalConfiguration.current
+        val blackTop = !state.settings.coverEdge && !lyrics && screen.screenHeightDp > screen.screenWidthDp && screen.smallestScreenWidthDp < 600
+        LaunchedEffect(darkTheme, blackTop) {
             withFrameNanos { }
-            WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = !darkTheme; isAppearanceLightNavigationBars = !darkTheme }
+            WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = !darkTheme && !blackTop; isAppearanceLightNavigationBars = !darkTheme }
         }
         Box(Modifier.fillMaxSize().appEffect().background(Base).testTag("player-rounded").pointerInput(Unit) {
             var total = 0f
@@ -180,6 +187,18 @@ private fun RoundedPlayerBody(
                     else -> minOf(maxWidth, (maxHeight - controlsHeight).coerceAtLeast(maxHeight * .34f))
                 }
                 val backdrop = rememberBackdrop()
+                var controlsTop by remember { mutableIntStateOf(0) }
+                val upright = !landscape && !lyrics && !tablet
+                // Off the edge: black behind the notifications and, under it, the cover as the classic player frames it, a whole square centred in the room
+                // above the title with air around it and nothing laid over it.
+                val squared = upright && !state.settings.coverEdge
+                val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                val above = with(LocalDensity.current) { if (controlsTop > 0) controlsTop.toDp() - statusTop else coverHeight }
+                val square = minOf(maxWidth - 56.dp, above - 24.dp).coerceAtLeast(120.dp)
+                val squareTop = statusTop + ((above - square) / 2).coerceAtLeast(0.dp)
+                // How far the controls reach up over an edge-to-edge cover, which a short screen makes them do: the animation stands above them.
+                val covered = if (controlsTop > 0) with(LocalDensity.current) { (coverHeight - controlsTop.toDp() + 4.dp).coerceIn(0.dp, coverHeight / 3) } else 0.dp
+                val coverRoom = if (squared) Modifier.padding(top = squareTop).size(square) else Modifier.fillMaxWidth().height(coverHeight)
                 // Layer one, the backdrop: the cover blurred far (decoded small, which the blur hides, so it costs little), the
                 // shade that keeps the text readable and, in portrait, the sharp cover. The panes of layer two blur what lies under it.
                 Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
@@ -187,8 +206,11 @@ private fun RoundedPlayerBody(
                         Modifier.fillMaxSize().blur(70.dp).graphicsLayer { alpha = .9f; scaleX = 1.5f; scaleY = 1.5f }, contentScale = ContentScale.Crop)
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Base.copy(alpha = .10f), Base.copy(alpha = .45f), Base.copy(alpha = .86f)))))
                     if (state.settings.adaptColor) Box(Modifier.fillMaxSize().background(accent.copy(alpha = .10f)))
-                    if (!landscape && !lyrics && !tablet) Cover(state, vm, track, Modifier.fillMaxWidth().height(coverHeight).align(Alignment.TopCenter), fade = true, onCredits = onCredits)
+                    if (squared) Box(Modifier.fillMaxWidth().height(statusTop).background(Color.Black))
+                    if (upright) Cover(state, vm, track, accent, coverRoom.align(Alignment.TopCenter), fade = !squared, onCredits = onCredits, animate = false)
                 }
+                if (upright) CoverAnimation(state, accent, coverRoom.align(Alignment.TopCenter),
+                    if (squared) Modifier else Modifier.statusBarsPadding().padding(top = 18.dp, bottom = covered))
                 // Layer two, the controls and their blurred panes.
                 CompositionLocalProvider(LocalBackdrop provides backdrop, LocalPlayerScale provides scale) {
                     val title: @Composable () -> Unit = { TitleRow(track, saved, { vm.favorite(track) }, { menu = true }, onAlbum, onArtist) }
@@ -200,7 +222,7 @@ private fun RoundedPlayerBody(
                         verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(22.dp))) {
                             if (lyrics) LyricsPanel(state, vm, Modifier.fillMaxSize().padding(8.dp))
-                            else Cover(state, vm, track, Modifier.fillMaxSize(), fade = false, onCredits = onCredits)
+                            else Cover(state, vm, track, accent, Modifier.fillMaxSize(), fade = false, onCredits = onCredits)
                         }
                         // With room the parts spread evenly over the height; a short screen lets them scroll.
                         Column(Modifier.weight(1f).widthIn(max = measure).fillMaxHeight().then(if (roomy) Modifier else Modifier.verticalScroll(rememberScrollState())),
@@ -225,21 +247,21 @@ private fun RoundedPlayerBody(
                         }
                         Spacer(Modifier.height(8.dp))
                     } else {
-                        Handle(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 6.dp))
+                        if (!squared) Handle(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 6.dp))
                         // Reach: what the thumb uses most (the controls, the seek line and the tools) sits low, in the part of the screen that one hand
                         // reaches; the height that is left goes above the title, between it and the cover, not between the controls.
                         Column(Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = side).padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             if (tablet) {
                                 // A tablet frames the cover in the middle, rounded, with air around it.
                                 Spacer(Modifier.statusBarsPadding().height(36.dp))
-                                Box(Modifier.size(coverHeight).clip(RoundedCornerShape(28.dp))) { Cover(state, vm, track, Modifier.fillMaxSize(), fade = false, onCredits = onCredits) }
+                                Box(Modifier.size(coverHeight).clip(RoundedCornerShape(28.dp))) { Cover(state, vm, track, accent, Modifier.fillMaxSize(), fade = false, onCredits = onCredits) }
                                 Gap(16.dp, 1f)
                             } else {
                                 Spacer(Modifier.height(coverHeight * .80f))
                                 Gap(0.dp, 1f)
                             }
-                            QualityLine(state.playback.quality, Modifier) { path = true }
-                            Spacer(Modifier.height(14.dp * scale))
+                            Box(Modifier.onGloballyPositioned { controlsTop = it.positionInRoot().y.toInt() }) { if (!squared) QualityLine(state.playback.quality, Modifier) { path = true } }
+                            if (!squared) Spacer(Modifier.height(14.dp * scale))
                             Column(Modifier.widthIn(max = measure).fillMaxWidth()) {
                                 title()
                                 Spacer(Modifier.height(12.dp * scale))
@@ -258,7 +280,8 @@ private fun RoundedPlayerBody(
         }
         if (menu) GlassMenu(track, saved, lyrics, onDismiss = { menu = false }, onLike = { vm.favorite(track) }, onSpectrum = { spectrum = true }, onShare = { storyShare = true },
             onTimer = { timer = true }, onPath = { path = true }, onStems = { stemsOpen = true }, stemsOn = state.settings.stemsOn, onSpatial = { spatialOpen = true }, onDj = { djSheet = true }, onLyrics = { lyrics = !lyrics }, onQueue = onQueue,
-            onAlbum = { onAlbum(track) }, onArtist = { onArtist(track) }, onMore = { onMenu(track) })
+            onAlbum = { onAlbum(track) }, onArtist = { onArtist(track) }, onMore = { onMenu(track) },
+            downloaded = track.onDevice || state.local.any { it.id == track.id && it.onDevice }, onDownload = { onDownload(track) })
     }
 
     if (path) SignalPathSheet(state.playback.quality, track, state.playback.playing, accent = accent, onSpectrum = { path = false; spectrum = true },
@@ -284,7 +307,8 @@ private fun ColumnScope.Gap(floor: Dp, share: Float) {
 /** The cover, with its gestures and with D'JAI's countdown in its corner. With [fade] its lower part melts into the screen. */
 @UnstableApi
 @Composable
-private fun Cover(state: AppState, vm: MainViewModel, track: Track, modifier: Modifier, fade: Boolean, onCredits: (Track) -> Unit) {
+private fun Cover(state: AppState, vm: MainViewModel, track: Track, accent: Color, modifier: Modifier, fade: Boolean, onCredits: (Track) -> Unit,
+    animate: Boolean = true) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var heart by remember { mutableIntStateOf(0) }
@@ -292,8 +316,10 @@ private fun Cover(state: AppState, vm: MainViewModel, track: Track, modifier: Mo
     val shift = remember { androidx.compose.animation.core.Animatable(0f) }
     val scope = rememberCoroutineScope()
     val hasNext = state.playback.nextIndex >= 0
-    Box(modifier.pointerInput(track.id) {
-        detectTapGestures(onDoubleTap = { vm.favorite(track); heart++; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+    val animated = CoverVisual.mode != CoverVisual.COVER
+    Box(modifier.twoFingerTap { CoverVisual.next(); haptic.performHapticFeedback(HapticFeedbackType.LongPress) }.pointerInput(track.id, animated) {
+        // With the animation on the cover, a tap goes to the next one.
+        detectTapGestures(onTap = if (!animated) null else { _ -> vm.settings { it.copy(spectrumStyle = SpectrumStyle.of(it.spectrumStyle).next().id) } }, onDoubleTap = { vm.favorite(track); heart++; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
             onLongPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onCredits(track) })
     }.pointerInput(track.id, hasNext) {
         // A swipe sideways changes the song: to the left the next one, to the right the one before. The cover springs back either way.
@@ -306,6 +332,12 @@ private fun Cover(state: AppState, vm: MainViewModel, track: Track, modifier: Mo
             change.consume(); scope.launch { shift.snapTo(shift.value + amount) }
         }
     }) {
+        // The picture and its shade melt into the screen together; the animation lies above them, so that its foot is not faded away.
+        val melt = if (!fade) Modifier else Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+            drawContent()
+            drawRect(Brush.verticalGradient(0f to Color.Black, .55f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+        }
+        Box(Modifier.fillMaxSize().then(melt)) {
         AnimatedContent(track.artwork, Modifier.fillMaxSize(), transitionSpec = {
             (fadeIn(tween(420)) + androidx.compose.animation.scaleIn(tween(420), initialScale = 1.04f)) togetherWith fadeOut(tween(300))
         }, label = "rounded-cover") { art ->
@@ -313,12 +345,11 @@ private fun Cover(state: AppState, vm: MainViewModel, track: Track, modifier: Mo
                 Modifier.fillMaxSize().graphicsLayer {
                     translationX = shift.value * .35f
                     rotationZ = shift.value / 220f
-                    if (fade) compositingStrategy = CompositingStrategy.Offscreen
-                }.then(if (fade) Modifier.drawWithContent {
-                    drawContent()
-                    drawRect(Brush.verticalGradient(0f to Color.Black, .55f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
-                } else Modifier), contentScale = ContentScale.Crop)
+                }, contentScale = ContentScale.Crop)
         }
+        CoverShade(Modifier.fillMaxSize())
+        }
+        if (animate) CoverAnimation(state, accent, Modifier.fillMaxSize())
         Box(Modifier.align(Alignment.Center)) { HeartBurstRound(heart) }
         Box(Modifier.align(Alignment.BottomEnd).padding(bottom = if (fade) 96.dp else 0.dp)) { TransitionCountdown() }
         if (state.settings.djLoadOverlay) Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 24.dp)) { LoadOverlay() }
@@ -596,7 +627,7 @@ private fun rememberOutputName(): String {
 private fun GlassMenu(
     track: Track, saved: Boolean, lyrics: Boolean, onDismiss: () -> Unit,
     onLike: () -> Unit, onSpectrum: () -> Unit, onShare: () -> Unit, onTimer: () -> Unit, onPath: () -> Unit, onStems: () -> Unit, stemsOn: Boolean, onSpatial: () -> Unit, onDj: () -> Unit, onLyrics: () -> Unit, onQueue: () -> Unit,
-    onAlbum: () -> Unit, onArtist: () -> Unit, onMore: () -> Unit,
+    onAlbum: () -> Unit, onArtist: () -> Unit, onMore: () -> Unit, downloaded: Boolean, onDownload: () -> Unit,
 ) {
     fun act(action: () -> Unit) { onDismiss(); action() }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -611,6 +642,8 @@ private fun GlassMenu(
                     QuickAction(OpenTuneIcons.Share, stringResource(R.string.share_story_button)) { act(onShare) }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 12.dp), color = Ink.copy(alpha = .12f))
+                if (!downloaded) MenuRow(OpenTuneIcons.Download, stringResource(R.string.action_download)) { act(onDownload) }
+                else if (!track.isFile) MenuRow(OpenTuneIcons.DownloadDone, stringResource(R.string.track_downloaded)) { onDismiss() }
                 MenuRow(OpenTuneIcons.Djai, stringResource(R.string.djai_name)) { act(onDj) }
                 MenuRow(OpenTuneIcons.Lyrics, if (lyrics) stringResource(R.string.rounded_menu_cover) else stringResource(R.string.player_lyrics)) { act(onLyrics) }
                 MenuRow(OpenTuneIcons.QueueMusic, stringResource(R.string.queue_title)) { act(onQueue) }

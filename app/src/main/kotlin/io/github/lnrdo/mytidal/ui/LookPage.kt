@@ -23,6 +23,7 @@ import io.github.lnrdo.mytidal.R
 @Composable
 fun LookPage(state: AppState, vm: MainViewModel, onEffects: () -> Unit = {}) {
     val settings = state.settings
+    val most = screenMaxFps()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { SectionTitle(stringResource(R.string.look_section_mode)) }
         for ((id, name, hint) in listOf(Triple("system", R.string.look_mode_system, R.string.look_mode_system_text), Triple("light", R.string.look_mode_light, R.string.look_mode_light_text),
@@ -33,6 +34,8 @@ fun LookPage(state: AppState, vm: MainViewModel, onEffects: () -> Unit = {}) {
         item { SettingRow(OpenTuneIcons.Contrast, stringResource(R.string.fx_title), stringResource(R.string.fx_summary), onEffects, trailing = { androidx.compose.material3.Icon(OpenTuneIcons.ChevronRight, null) }) }
         item { SectionTitle(stringResource(R.string.look_section_player)) }
         item { SwitchRow(OpenTuneIcons.AutoAwesome, stringResource(R.string.look_rounded), settings.rounded, { value -> vm.settings { it.copy(rounded = value) } }, stringResource(R.string.look_rounded_text)) }
+        // Only the rounded player runs its cover to the edges.
+        if (settings.rounded) item { SwitchRow(OpenTuneIcons.Contrast, stringResource(R.string.look_cover_edge), settings.coverEdge, { value -> vm.settings { it.copy(coverEdge = value) } }, stringResource(R.string.look_cover_edge_text)) }
         item { SectionTitle(stringResource(R.string.look_section_lyrics)) }
         for (style in LyricStyle.entries) item(key = "lyric-${style.id}") {
             ChoiceRow(stringResource(style.nameRes), stringResource(style.hintRes), settings.lyricStyle == style.id) { vm.settings { it.copy(lyricStyle = style.id) } }
@@ -41,6 +44,14 @@ fun LookPage(state: AppState, vm: MainViewModel, onEffects: () -> Unit = {}) {
         item { Text(stringResource(R.string.look_spectrum_tap), Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         for (style in SpectrumStyle.entries) item(key = "spectrum-${style.id}") {
             ChoiceRow(stringResource(style.nameRes), stringResource(style.hintRes), settings.spectrumStyle == style.id) { vm.settings { it.copy(spectrumStyle = style.id) } }
+        }
+        item { SectionTitle(stringResource(R.string.look_section_fps)) }
+        // The screen's own highest rate first, then the lower ones that save battery.
+        item(key = "fps-max") {
+            ChoiceRow(stringResource(R.string.look_fps_max, most), stringResource(R.string.look_fps_max_text), settings.animationFps <= 0 || settings.animationFps >= most) { vm.settings { it.copy(animationFps = 0) } }
+        }
+        for (fps in listOf(120, 90, 60, 30).filter { it < most }) item(key = "fps-$fps") {
+            ChoiceRow(stringResource(R.string.look_fps, fps), stringResource(R.string.look_fps_text), settings.animationFps == fps) { vm.settings { it.copy(animationFps = fps) } }
         }
     }
 }

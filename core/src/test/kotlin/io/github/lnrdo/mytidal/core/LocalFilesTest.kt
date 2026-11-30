@@ -97,6 +97,16 @@ class RepeatPolicyTest {
         assertEquals(listOf("a", "c"), RepeatPolicy.dropRecent(ids, { it }, setOf("b", "d")))
         assertEquals(ids, RepeatPolicy.dropRecent(ids, { it }, ids.toSet()))
     }
+
+    @Test fun shuffleOfANewQueueKeepsTheChosenSongFirstAndMixesAllTheOthers() {
+        val songs = (0 until 500).map(Int::toString)
+        val queue = RepeatPolicy.shuffleAfterFirst(songs, { it }, emptySet(), kotlin.random.Random(1))
+        assertEquals("0", queue.first())
+        assertEquals(songs.sorted(), queue.sorted())
+        assertTrue(queue != songs)
+        val recent = setOf("3", "4", "5")
+        assertEquals(recent, RepeatPolicy.shuffleAfterFirst(songs, { it }, recent, kotlin.random.Random(2)).takeLast(3).toSet())
+    }
 }
 
 class SpectrumTest {

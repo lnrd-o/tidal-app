@@ -11,6 +11,7 @@ import android.net.Network
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
@@ -451,8 +452,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val start = index.coerceIn(tracks.indices)
         // With shuffle on, the chosen track plays first and every other track is still to come, so that all of them take part.
         val queue = if (shuffled) listOf(tracks[start]) + tracks.filterIndexed { position, _ -> position != start } else tracks
-        player.setMediaItems(queue.map(app.sources::unresolved), if (shuffled) 0 else start, 0)
-        if (shuffled) player.sendCustomCommand(PlaybackCommands.Reshuffle, android.os.Bundle.EMPTY)
+        val items = queue.map(app.sources::unresolved).toMutableList()
+        // The service shuffles the queue as it takes it in.
+        if (shuffled) items[0] = items[0].buildUpon().setRequestMetadata(MediaItem.RequestMetadata.Builder()
+            .setExtras(android.os.Bundle().apply { putBoolean(PlaybackCommands.ARG_SHUFFLE_QUEUE, true) }).build()).build()
+        player.setMediaItems(items, if (shuffled) 0 else start, 0)
         player.prepare(); player.play()
     }
     /**

@@ -27,6 +27,9 @@ object AudioSpectrum {
     fun watch() { viewers.incrementAndGet() }
     fun release() { if (viewers.decrementAndGet() <= 0) { viewers.set(0); clear() } }
 
+    /** How many samples have arrived: unchanged since the last look means there is nothing new to analyze. */
+    val stamp: Long get() = written
+
     internal fun write(sample: Float, rate: Int) {
         sampleRate = rate
         val index = written

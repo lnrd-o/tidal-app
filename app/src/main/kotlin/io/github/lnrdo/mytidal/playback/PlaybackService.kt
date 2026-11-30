@@ -58,8 +58,11 @@ import org.json.JSONObject
 /** Custom commands that the app sends to the playback service. */
 object PlaybackCommands {
     val SleepTimer = SessionCommand("opentune.sleep", Bundle.EMPTY)
-    /** Shuffles the tracks after the current one, as when shuffle is turned on. Sent after a new queue was set while shuffle is on. */
-    val Reshuffle = SessionCommand("opentune.reshuffle", Bundle.EMPTY)
+    /**
+     * Set in the request metadata of the first item of a new queue that is to be shuffled. It travels with the queue because a separate command would
+     * overtake it: the items are resolved in the background, and a long list such as the saved tracks is set only after a while.
+     */
+    const val ARG_SHUFFLE_QUEUE = "opentune.shuffleQueue"
     /** The buttons that a car and the notification show next to play and skip. */
     val Favorite = SessionCommand("opentune.favorite", Bundle.EMPTY)
     val Shuffle = SessionCommand("opentune.shuffle", Bundle.EMPTY)
@@ -366,7 +369,7 @@ class PlaybackService : MediaLibraryService() {
         session = MediaLibrarySession.Builder(this, player, object : MediaLibrarySession.Callback {
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
                 if (controller.packageName != packageName && !controller.isTrusted) return MediaSession.ConnectionResult.reject()
-                val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(PlaybackCommands.SleepTimer).add(PlaybackCommands.Reshuffle)
+                val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(PlaybackCommands.SleepTimer)
                     .add(PlaybackCommands.Favorite).add(PlaybackCommands.Shuffle).add(PlaybackCommands.Repeat).add(PlaybackCommands.Djai).build()
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
             }
@@ -374,7 +377,6 @@ class PlaybackService : MediaLibraryService() {
             override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
                 when (customCommand.customAction) {
                     PlaybackCommands.SleepTimer.customAction -> setSleepTimer(args.getInt(PlaybackCommands.ARG_MINUTES, 0), args.getBoolean(PlaybackCommands.ARG_END_OF_TRACK, false))
-                    PlaybackCommands.Reshuffle.customAction -> shuffleUpcoming()
                     PlaybackCommands.Favorite.customAction -> toggleFavorite()
                     PlaybackCommands.Shuffle.customAction -> player.shuffleModeEnabled = !player.shuffleModeEnabled
                     PlaybackCommands.Repeat.customAction -> player.repeatMode = when (player.repeatMode) {
@@ -431,7 +433,8 @@ class PlaybackService : MediaLibraryService() {
                             else listOf(tree.resolve(item))
                         }
                     }
-                    result.set(expanded.toMutableList())
+                    val shuffle = mediaItems.firstOrNull()?.requestMetadata?.extras?.getBoolean(PlaybackCommands.ARG_SHUFFLE_QUEUE) == true
+                    result.set((if (shuffle) shuffleNewQueue(expanded) else expanded).toMutableList())
                 }
                 return result
             }
@@ -477,6 +480,14 @@ class PlaybackService : MediaLibraryService() {
             }
             updateButtons()
         }
+    }
+
+    /** A new queue that is set while shuffle is on: its first track stays first and every other one follows in random order. */
+    private suspend fun shuffleNewQueue(queue: List<MediaItem>): List<MediaItem> {
+        val hours = app.settings.state.value.avoidRepeatHours
+        val recent = if (hours > 0) withContext(Dispatchers.IO) { app.library.playedSince(System.currentTimeMillis() - hours * 3_600_000L) } else emptySet()
+        orderBeforeShuffle = queue
+        return RepeatPolicy.shuffleAfterFirst(queue, { it.mediaId }, recent)
     }
 
     /** Puts the tracks after the current one in random order. The tracks before it and the current one stay where they are. */

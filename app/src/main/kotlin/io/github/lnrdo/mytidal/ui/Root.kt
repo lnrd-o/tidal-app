@@ -48,6 +48,7 @@ fun OpenTuneRoot(vm: MainViewModel, state: AppState, initialDestination: Destina
     var queue by rememberSaveable { mutableStateOf(false) }
     var trackMenu by remember { mutableStateOf<Track?>(null) }
     var stemsTrack by remember { mutableStateOf<Track?>(null) }
+    var spatialSheet by remember { mutableStateOf(false) }
     var addToPlaylist by remember { mutableStateOf<Track?>(null) }
     var newPlaylist by remember { mutableStateOf(false) }
     var addSongs by remember { mutableStateOf(false) }
@@ -201,10 +202,11 @@ fun OpenTuneRoot(vm: MainViewModel, state: AppState, initialDestination: Destina
     }
 
     stemsTrack?.let { track -> StemsSheet(track, state, vm) { stemsTrack = null } }
+    if (spatialSheet) SpatialSheet(state, vm) { spatialSheet = false }
 
     // The sign-in finishes in the browser, so a bar shows while the app exchanges the answer.
     if (state.signingIn) LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding())
-    if (nowPlaying && state.playback.track != null) NowPlayingScreen(state, vm, onClose = { nowPlaying = false }, onQueue = { queue = true }, onMenu = openTrackMenu, onCredits = { track -> vm.showCredits("track", track.id, "${track.title} · ${track.artist}") }, onAlbum = { track -> openRelease(Release(track.albumId, track.album, track.artist, track.artwork)) },
+    if (nowPlaying && state.playback.track != null) NowPlayingScreen(state, vm, onClose = { nowPlaying = false }, onQueue = { queue = true }, onMenu = openTrackMenu, onDownload = { track -> askPermissions(); vm.download(track) }, onCredits = { track -> vm.showCredits("track", track.id, "${track.title} · ${track.artist}") }, onAlbum = { track -> openRelease(Release(track.albumId, track.album, track.artist, track.artwork)) },
         onArtist = { track -> openRelease(Release(track.artistId, track.artist.substringBefore(","), "", type = ReleaseType.ARTIST)) }, initialLyrics = initialLyrics)
     if (queue) QueueSheet(state, vm) { queue = false }
     trackMenu?.let { track ->
@@ -236,10 +238,11 @@ fun OpenTuneRoot(vm: MainViewModel, state: AppState, initialDestination: Destina
                         })
                     }
                 }
-                if (!track.onDevice) SettingRow(OpenTuneIcons.Download, stringResource(R.string.action_download), onClick = {
+                if (!track.onDevice && state.local.none { it.id == track.id && it.onDevice }) SettingRow(OpenTuneIcons.Download, stringResource(R.string.action_download), onClick = {
                     askPermissions()
                     vm.download(track); trackMenu = null
-                })
+                }) else if (!track.isFile) SettingRow(OpenTuneIcons.DownloadDone, stringResource(R.string.track_downloaded), onClick = { trackMenu = null })
+                SettingRow(OpenTuneIcons.Spatial, stringResource(R.string.spatial_menu), onClick = { spatialSheet = true; trackMenu = null })
                 if (track.albumId.isNotBlank() && !track.isFile) SettingRow(OpenTuneIcons.Album, stringResource(R.string.track_go_album), onClick = {
                     openRelease(Release(track.albumId, track.album, track.artist, track.artwork)); trackMenu = null
                 })

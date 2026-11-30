@@ -1,0 +1,2 @@
+- Tap the cover with two fingers to see the audio animation in its place, again for the animation over the cover, and again for the cover alone. A tap with one finger changes the animation.
+- "Edge-to-edge cover" (Settings, Appearance, Rounded design): off, the top stays black behind the notifications and the cover is a square centred under it, as in the classic design.

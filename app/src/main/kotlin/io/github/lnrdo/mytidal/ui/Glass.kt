@@ -65,7 +65,8 @@ fun Modifier.backdropSource(backdrop: Backdrop): Modifier = this
 fun Modifier.blurPane(shape: Shape, fill: Float = .5f, blur: Dp = 26.dp): Modifier {
     val dark = LocalAppTheme.current.dark
     val surface = MaterialTheme.colorScheme.surface
-    val backdrop = LocalBackdrop.current?.takeIf { Build.VERSION.SDK_INT >= 31 }
+    // Blurring what is behind costs the GPU: not while the phone is hot or separating stems.
+    val backdrop = LocalBackdrop.current?.takeIf { Build.VERSION.SDK_INT >= 31 && io.github.lnrdo.mytidal.perf.ThermalGovernor.blurAllowed }
     val body = when {
         backdrop != null && dark -> surface.copy(alpha = .22f + .38f * fill)
         backdrop != null -> surface.copy(alpha = .35f + .40f * fill)

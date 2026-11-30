@@ -81,7 +81,11 @@ fun SpectrumAnalyzer(
     }
     LaunchedEffect(columns) {
         var last = 0L
+        var skipped = 0
         while (isActive) withFrameNanos { now ->
+            // Fewer frames while the phone is warm.
+            if (++skipped < io.github.lnrdo.mytidal.perf.ThermalGovernor.frameStride) return@withFrameNanos
+            skipped = 0
             val dt = if (last == 0L) 0f else ((now - last) / 1_000_000_000f).coerceAtMost(.1f)
             last = now
             if (!styleNow.blocky) data.step(dt)

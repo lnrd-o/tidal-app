@@ -4,6 +4,18 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-11-30
+
+### Changed
+
+- ONNX Runtime threads no longer spin while they wait, and the NPU runs in its sustained mode. On a Galaxy Tab A9 separation was 5 to 9 % faster; on a Galaxy S24 Ultra time was unchanged and no energy was saved.
+- While the phone is hot or stems are being separated, the interface drops its blur and draws animations at fewer frames.
+
+### Added
+
+- "Keep the phone cool" (Settings, Stems), off by default: separation rests between chunks as the phone heats up.
+- A benchmark of stem separation on a real phone: time, energy, memory, temperature and quality (tools/bench).
+
 ## [1.1.1] - 2026-11-25
 
 ### Added

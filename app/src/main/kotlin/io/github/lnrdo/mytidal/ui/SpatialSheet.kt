@@ -133,7 +133,7 @@ private fun ChannelGraphic(layout: Int, on: Boolean) {
     var frame by remember { mutableIntStateOf(0) }
     LaunchedEffect(on) {
         while (true) {
-            androidx.compose.runtime.withFrameNanos { }
+            repeat(io.github.lnrdo.mytidal.perf.ThermalGovernor.frameStride) { androidx.compose.runtime.withFrameNanos { } }
             val source = if (on) SpatialState.levels() else null
             val band = if (on) SpatialState.bands() else null
             for (k in 0 until 8) { val target = if (source != null) meterLevel(source[k]) else 0f; levels[k] += (target - levels[k]) * .5f }

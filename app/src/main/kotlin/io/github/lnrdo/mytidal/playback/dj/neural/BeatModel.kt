@@ -71,6 +71,8 @@ object BeatModel {
     }
 
     private fun options(on: Accelerator): OrtSession.SessionOptions = OrtSession.SessionOptions().apply {
+        // Threads that spin between operations only burn power: D'JAI reads every song, so it adds up.
+        addConfigEntry("session.intra_op.allow_spinning", "0")
         // The graph optimisations that fuse nodes (into layer norms and gelus) make graphs that the Qualcomm GPU back-end aborts on: it gets the basic ones.
         setOptimizationLevel(if (on == Accelerator.GPU) OrtSession.SessionOptions.OptLevel.BASIC_OPT else OrtSession.SessionOptions.OptLevel.ALL_OPT)
         when (on) {

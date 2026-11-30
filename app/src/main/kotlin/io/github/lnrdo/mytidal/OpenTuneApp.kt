@@ -39,6 +39,7 @@ class OpenTuneApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashReporter.install(this)
+        io.github.lnrdo.mytidal.perf.ThermalGovernor.init(this)
         applyPlaceholders()
         // The first time that the app runs on a device, D'JAI is set to what the device can do: the hardware is read off the main thread.
         Thread({

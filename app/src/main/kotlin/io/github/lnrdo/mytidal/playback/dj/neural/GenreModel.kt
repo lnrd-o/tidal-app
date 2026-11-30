@@ -70,7 +70,7 @@ object GenreModel {
             opened.onSuccess { s -> session = s; sessionOn = Accelerator.GPU; mutableState.value = mutableState.value.copy(loaded = Accelerator.GPU); Log.i(TAG, "the genre model runs on the GPU"); return s }
                 .onFailure { Log.w(TAG, "the genre model cannot run on the GPU: ${it.message}"); mutableState.value = mutableState.value.copy(failed = mutableState.value.failed + Accelerator.GPU) }
         }
-        val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(2) }
+        val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(2); addConfigEntry("session.intra_op.allow_spinning", "0") }
         return env.createSession(bytes, options).also { session = it; sessionOn = Accelerator.CPU; mutableState.value = mutableState.value.copy(loaded = Accelerator.CPU) }
     }
 

@@ -17,3 +17,5 @@ test-results/
 *.p12
 *.pfx
 __pycache__/
+tools/bench/models/
+bench-results/

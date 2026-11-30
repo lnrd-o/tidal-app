@@ -60,6 +60,7 @@ fun StemsPage(state: AppState, vm: MainViewModel) {
             }
         }
         item { SwitchRow(OpenTuneIcons.Device, stringResource(R.string.stems_page_npu), settings.stemsNpu, { on -> vm.settings { it.copy(stemsNpu = on) } }, stringResource(R.string.stems_page_npu_text)) }
+        item { SwitchRow(OpenTuneIcons.Timer, stringResource(R.string.stems_page_cool), settings.stemsCool, { on -> vm.settings { it.copy(stemsCool = on) } }, stringResource(R.string.stems_page_cool_text)) }
         // Shown when the 8-bit front of SCNet is on the device.
         if (StemModel.fastFront(context).isFile) item { SwitchRow(OpenTuneIcons.FastForward, stringResource(R.string.stems_page_fast), settings.stemsFast, { on -> vm.settings { it.copy(stemsFast = on) } }, stringResource(R.string.stems_page_fast_text)) }
         item {

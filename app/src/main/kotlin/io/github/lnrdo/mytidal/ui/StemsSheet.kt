@@ -85,12 +85,12 @@ fun StemsSheet(track: Track, state: AppState, vm: MainViewModel, onClose: () -> 
                 job != null && job.phase != StemProgress.Phase.DONE && job.phase != StemProgress.Phase.FAILED -> Working(job) { manager.cancel(track.id) }
                 job?.phase == StemProgress.Phase.FAILED && !ready -> {
                     Text(stringResource(R.string.stems_failed), color = MaterialTheme.colorScheme.error)
-                    SeparateControls(model, auto) { manager.separate(track, model, state.settings.stemsCacheMb, power, state.settings.stemsNpu, state.settings.stemsFast) }
+                    SeparateControls(model, auto) { manager.separate(track, model, state.settings.stemsCacheMb, power, state.settings.stemsNpu, state.settings.stemsFast, state.settings.stemsCool) }
                 }
                 ready -> Mixer(track, state, vm, manager.store.model(track.id), job, onAgain = { manager.delete(track.id); version++ })
                 else -> {
                     Text(stringResource(R.string.stems_intro), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    SeparateControls(model, auto) { manager.separate(track, model, state.settings.stemsCacheMb, power, state.settings.stemsNpu, state.settings.stemsFast) }
+                    SeparateControls(model, auto) { manager.separate(track, model, state.settings.stemsCacheMb, power, state.settings.stemsNpu, state.settings.stemsFast, state.settings.stemsCool) }
                 }
             }
         }

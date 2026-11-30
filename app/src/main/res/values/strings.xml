@@ -1210,4 +1210,6 @@
     <string name="stems_reset">Reset</string>
     <string name="stems_play_song">Play this song</string>
     <string name="stems_on_chip">On</string>
+    <string name="stems_page_cool">Keep the phone cool</string>
+    <string name="stems_page_cool_text">Off by default. Rests between chunks as the phone heats up. A separation takes about a quarter longer, and in our tests the phone did not run cooler.</string>
 </resources>

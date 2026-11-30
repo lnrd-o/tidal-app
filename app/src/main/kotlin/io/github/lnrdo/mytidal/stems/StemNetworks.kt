@@ -225,6 +225,25 @@ object StemNetworks {
     /** For tests: with it off, every open builds a network of its own and closing frees it, as before. */
     @Volatile var pooling = true
 
+    /** For benchmarks: the CPU threads of the networks, instead of up to four. Set before opening. */
+    @Volatile var threads: Int? = null
+
+    private fun cpuThreads() = threads ?: Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+
+    /**
+     * Whether ONNX Runtime's threads spin while they wait for the next piece of work. Spinning wins a little latency and burns power and heat the whole time,
+     * which brings throttling sooner: off.
+     */
+    @Volatile var spinning = false
+
+    /** The NPU's performance mode: sustained, which holds its speed over a long job without the heat of "burst". */
+    @Volatile var npuMode = "sustained_high_performance"
+
+    private fun OrtSession.SessionOptions.waiting() = apply {
+        addConfigEntry("session.intra_op.allow_spinning", if (spinning) "1" else "0")
+        addConfigEntry("session.inter_op.allow_spinning", if (spinning) "1" else "0")
+    }
+
     private fun crashMark(context: Context) = File(context.filesDir, "stems_trying_NPU_${BuildConfig.VERSION_CODE}")
 
     /** Whether the NPU has been found to crash or fail on this phone with this version of the app. */
@@ -292,9 +311,9 @@ object StemNetworks {
 
     private fun buildScnet(context: Context, wanted: Accelerator, fast: Boolean, preparing: (Float) -> Unit): OpenScnet {
         val env = OrtEnvironment.getEnvironment()
-        val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+        val threads = cpuThreads()
         // Four threads, on the big cores: more, or the default, puts work on the small cores and is slower (measured on the S24 Ultra).
-        fun cpu() = OrtSession.SessionOptions().apply { setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT); setIntraOpNumThreads(threads); setInterOpNumThreads(1) }
+        fun cpu() = OrtSession.SessionOptions().apply { setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT); setIntraOpNumThreads(threads); setInterOpNumThreads(1) }.waiting()
         val whole = StemModel.SCNET.path(context)
         val manifest = File(StemModel.partsFolder(context), "manifest.json")
         // On the CPU the network in one piece is quicker than its parts.
@@ -319,7 +338,7 @@ object StemNetworks {
                 fun options() = OrtSession.SessionOptions().apply {
                     setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                     addConfigEntry("session.disable_cpu_ep_fallback", "1")
-                    addQnn(mapOf("backend_path" to "libQnnHtp.so", "htp_performance_mode" to "burst", "enable_htp_fp16_precision" to "1", "vtcm_mb" to "8"))
+                    addQnn(mapOf("backend_path" to "libQnnHtp.so", "htp_performance_mode" to npuMode, "enable_htp_fp16_precision" to "1", "vtcm_mb" to "8"))
                 }
                 // A build that takes the whole app down cannot report it, so a mark is left while it runs: that part stays on the CPU from then on.
                 runCatching { mark.writeText("trying") }
@@ -373,7 +392,7 @@ object StemNetworks {
                 fun options() = OrtSession.SessionOptions().apply {
                     setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                     addConfigEntry("session.disable_cpu_ep_fallback", "1")
-                    addQnn(mapOf("backend_path" to "libQnnHtp.so", "htp_performance_mode" to "burst", "enable_htp_fp16_precision" to "1"))
+                    addQnn(mapOf("backend_path" to "libQnnHtp.so", "htp_performance_mode" to npuMode, "enable_htp_fp16_precision" to "1"))
                 }
                 // The graph that the NPU builds is kept the first time, and read back later: much quicker, and without the memory that building it takes.
                 val reused = if (cached.exists()) runCatching { options().use { env.createSession(cached.path, it) } }.onFailure { cached.delete() }.getOrNull() else null
@@ -387,7 +406,7 @@ object StemNetworks {
                 .onFailure { Log.w(TAG, "${model.id} cannot run on the NPU: ${it.message}") }
         }
         return runCatching {
-            val session = OrtSession.SessionOptions().apply { setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4)) }
+            val session = OrtSession.SessionOptions().apply { setIntraOpNumThreads(cpuThreads()) }.waiting()
                 .use { env.createSession(model.path(context).path, it) }
             OrtStemNetwork(env, session, model, Accelerator.CPU)
         }.onFailure { Log.w(TAG, "${model.id} cannot run on the CPU: ${it.message}") }.getOrNull()

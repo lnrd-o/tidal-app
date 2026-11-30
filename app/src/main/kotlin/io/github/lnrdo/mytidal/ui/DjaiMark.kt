@@ -47,7 +47,10 @@ fun DjaiMark(size: Dp, modifier: Modifier = Modifier, live: Boolean = true, play
     LaunchedEffect(moving) {
         if (!moving) return@LaunchedEffect
         var last = 0L
+        var skipped = 0
         while (true) withFrameNanos { now ->
+            if (++skipped < io.github.lnrdo.mytidal.perf.ThermalGovernor.frameStride) return@withFrameNanos
+            skipped = 0
             if (last != 0L) time.floatValue += ((now - last) / 1e9f).coerceAtMost(.1f)
             last = now
             // The records meet as the mix goes on; they part again softly when it ends.

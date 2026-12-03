@@ -4,6 +4,12 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-03
+
+### Added
+
+- The app updates itself: it downloads the new version from its release on GitHub (resuming a cut download), checks its size, its SHA-256 and that it is signed with the same key, and hands it to Android to install. No browser, no file to find. Android asks once to allow MyTidal to install apps. Settings, "Fetch updates on Wi-Fi", has the new version ready in the background and tells you.
+
 ## [1.1.7] - 2026-12-03
 
 ### Added

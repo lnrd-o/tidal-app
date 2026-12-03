@@ -440,6 +440,7 @@ fun SettingsScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit, onOp
         }
         item { SectionTitle(stringResource(R.string.settings_about)) }
         item { SwitchRow(OpenTuneIcons.Refresh, stringResource(R.string.settings_updates), settings.checkUpdates, { value -> vm.settings { it.copy(checkUpdates = value) } }, stringResource(R.string.settings_updates_text)) }
+        if (settings.checkUpdates) item { SwitchRow(OpenTuneIcons.Download, stringResource(R.string.settings_updates_wifi), settings.downloadUpdates, { value -> vm.settings { it.copy(downloadUpdates = value) } }, stringResource(R.string.settings_updates_wifi_text)) }
         item { SettingRow(OpenTuneIcons.Info, stringResource(R.string.settings_version), BuildConfig.VERSION_NAME) }
         item { SettingRow(OpenTuneIcons.Code, stringResource(R.string.settings_source), stringResource(R.string.settings_author), {
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/lnrd-o/tidal-app"))) }

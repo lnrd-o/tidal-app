@@ -141,6 +141,8 @@ data class Settings(
     val avoidRepeatHours: Int = 0,
     /** Looks for a newer release when the app opens. */
     val checkUpdates: Boolean = true,
+    /** Fetches a new version in the background on an unmetered network, so that it is ready to install. */
+    val downloadUpdates: Boolean = true,
     /** The permissions page has to be shown, because the first screen was answered and the page was not. */
     val setupPending: Boolean = false,
 ) {
@@ -183,7 +185,7 @@ class AppSettings(context: Context) {
         scrobble = preferences.getBoolean("scrobble", false), scrobbleServer = preferences.getString("scrobbleServer", "https://api.listenbrainz.org") ?: "https://api.listenbrainz.org",
         welcomeDone = preferences.getBoolean("welcomeDone", false), autoplay = preferences.getBoolean("autoplay", true),
         avoidRepeatHours = preferences.getInt("avoidRepeatHours", 0),
-        checkUpdates = preferences.getBoolean("checkUpdates", true), setupPending = preferences.getBoolean("setupPending", false)).exclusive())
+        checkUpdates = preferences.getBoolean("checkUpdates", true), downloadUpdates = preferences.getBoolean("downloadUpdates", true), setupPending = preferences.getBoolean("setupPending", false)).exclusive())
     val state = mutable.asStateFlow()
     fun update(transform: (Settings) -> Settings) {
         val next = transform(mutable.value).exclusive()
@@ -201,7 +203,7 @@ class AppSettings(context: Context) {
             .putBoolean("elzarMidSide", next.elzarMidSide).putInt("elzarVoice", next.elzarVoice).putString("elzarVoiceValues", next.elzarVoiceValues.joinToString(",")).putBoolean("elzarBypass", next.elzarBypass)
             .putBoolean("downloadSaved", next.downloadSaved).putBoolean("downloadPlayed", next.downloadPlayed).remove("keepFavoritesOffline").putBoolean("scrobble", next.scrobble)
             .putString("scrobbleServer", next.scrobbleServer).putBoolean("welcomeDone", next.welcomeDone).putBoolean("autoplay", next.autoplay)
-            .putInt("avoidRepeatHours", next.avoidRepeatHours).putBoolean("checkUpdates", next.checkUpdates).putBoolean("setupPending", next.setupPending).apply()
+            .putInt("avoidRepeatHours", next.avoidRepeatHours).putBoolean("checkUpdates", next.checkUpdates).putBoolean("downloadUpdates", next.downloadUpdates).putBoolean("setupPending", next.setupPending).apply()
         mutable.value = next
     }
 }

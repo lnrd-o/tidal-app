@@ -266,10 +266,7 @@ fun OpenTuneRoot(vm: MainViewModel, state: AppState, initialDestination: Destina
     }
     if (statsInfo) AlertDialog(onDismissRequest = { statsInfo = false }, text = { Text(stringResource(R.string.stats_info)) },
         confirmButton = { TextButton(onClick = { statsInfo = false }) { Text(stringResource(R.string.action_close)) } })
-    state.update?.let { found -> AlertDialog(onDismissRequest = vm::dismissUpdate, title = { Text(stringResource(R.string.update_title)) },
-        text = { Text(stringResource(R.string.update_text, found.version)) },
-        confirmButton = { TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(found.url))) }; vm.dismissUpdate() }) { Text(stringResource(R.string.update_download)) } },
-        dismissButton = { TextButton(onClick = vm::dismissUpdate) { Text(stringResource(R.string.update_later)) } }) }
+    state.update?.let { found -> UpdateDialog(found, vm.app.installer, onNow = { vm.installUpdate(found) }, onLater = vm::dismissUpdate) }
     storyTrack?.let { track -> StoryShareSheet(track, track.quality.orEmpty(), vm::storyDetails) { storyTrack = null } }
     state.video?.let { video -> VideoPlayerOverlay(video, state.settings.offline, state.settings.videoQuality, { choice -> vm.settings { it.copy(videoQuality = choice) } }, vm::closeVideo) }
     state.credits?.let { credits -> CreditsSheet(credits, onClose = vm::dismissCredits, onPerson = { person ->

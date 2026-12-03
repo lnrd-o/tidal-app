@@ -17,7 +17,12 @@ class OpenTuneApp : Application() {
     val sessions by lazy { SecureSessionStore(this) }
     val settings by lazy { AppSettings(this) }
     val library by lazy { LibraryStore(this) }
-    val updates by lazy { io.github.lnrdo.mytidal.data.UpdateChecker(http) }
+    val updates by lazy {
+        // A development build can be pointed at another address, to try an update from a server on the computer (adb shell run-as: files "debug" preference updateAddress).
+        val other = if (BuildConfig.DEBUG) getSharedPreferences("debug", MODE_PRIVATE).getString("updateAddress", null) else null
+        if (other != null) io.github.lnrdo.mytidal.data.UpdateChecker(http, other) else io.github.lnrdo.mytidal.data.UpdateChecker(http)
+    }
+    val installer by lazy { io.github.lnrdo.mytidal.data.AppUpdater(this) }
     val http by lazy { OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             if (settings.state.value.offline) throw java.io.IOException("Offline mode is enabled")
@@ -40,6 +45,13 @@ class OpenTuneApp : Application() {
         super.onCreate()
         CrashReporter.install(this)
         io.github.lnrdo.mytidal.perf.ThermalGovernor.init(this)
+        Thread({ runCatching { installer.cleanup() } }, "update-cleanup").start()
+        // Now and then, on an unmetered network, the app looks for a new version and fetches it, so that it is ready when the listener opens the app.
+        runCatching {
+            androidx.work.WorkManager.getInstance(this).enqueueUniquePeriodicWork("update-check", androidx.work.ExistingPeriodicWorkPolicy.KEEP,
+                androidx.work.PeriodicWorkRequestBuilder<io.github.lnrdo.mytidal.data.UpdateWorker>(12, java.util.concurrent.TimeUnit.HOURS).setConstraints(
+                    androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build()).build())
+        }
         applyPlaceholders()
         // The first time that the app runs on a device, D'JAI is set to what the device can do: the hardware is read off the main thread.
         Thread({

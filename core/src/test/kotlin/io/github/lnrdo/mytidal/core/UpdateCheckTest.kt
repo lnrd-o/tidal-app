@@ -58,3 +58,31 @@ class UpdateCheckTest {
         assertNull(UpdateCheck.newest("not json"))
     }
 }
+
+class UpdateAssetTest {
+    private val hash = "a".repeat(63) + "b"
+
+    @Test fun theApkOfARelease_withItsSizeAndTheHashThatGitHubGives() {
+        val json = """[{"tag_name":"v1.2.0","html_url":"https://example.com/1.2.0","draft":false,"body":"Notes","assets":[
+            {"name":"SHA256SUMS","browser_download_url":"https://example.com/sums","size":10},
+            {"name":"MyTidal-1.2.0.apk","browser_download_url":"https://example.com/MyTidal-1.2.0.apk","size":119000000,"digest":"sha256:$hash"}]}]"""
+        val notice = UpdateCheck.newest(json)!!
+        assertEquals("https://example.com/MyTidal-1.2.0.apk", notice.apkUrl)
+        assertEquals(119_000_000L, notice.apkSize)
+        assertEquals(hash, notice.sha256)
+        assertEquals("Notes", notice.notes)
+    }
+
+    @Test fun theHashCanComeFromTheReleaseNotesWhenTheAssetHasNone() {
+        val json = """[{"tag_name":"v1.2.0","html_url":"https://example.com/1.2.0","draft":false,"body":"### About\n\nSHA-256: `$hash`\n",
+            "assets":[{"name":"MyTidal-1.2.0.apk","browser_download_url":"https://example.com/a.apk","size":5}]}]"""
+        assertEquals(hash, UpdateCheck.newest(json)!!.sha256)
+    }
+
+    @Test fun aReleaseWithoutAnApkStillOffersItsPage() {
+        val notice = UpdateCheck.newest("""[{"tag_name":"v1.2.0","html_url":"https://example.com/1.2.0","draft":false,"body":null,"assets":[]}]""")!!
+        assertNull(notice.apkUrl)
+        assertNull(notice.sha256)
+        assertEquals("https://example.com/1.2.0", notice.url)
+    }
+}

@@ -334,6 +334,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissUpdate() { ui.update { it.copy(update = null) } }
 
+    /** Downloads the new version, checks it and hands it to Android to install, all from within the app. */
+    fun installUpdate(notice: io.github.lnrdo.mytidal.core.ReleaseNotice) { viewModelScope.launch { app.installer.update(notice) } }
+
     fun cancelLogin() { loginJob?.cancel(); app.sessions.clearPkce(); ui.update { it.copy(signingIn = false, pkceLogin = null, error = null) } }
     fun signOut() {
         val account = app.tidal.accountId

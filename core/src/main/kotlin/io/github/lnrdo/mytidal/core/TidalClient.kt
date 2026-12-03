@@ -259,6 +259,23 @@ class TidalClient(
     suspend fun albumReleaseDate(id: String): String? =
         request("albums/$id").optString("releaseDate").takeIf { it.isNotBlank() && it != "null" }
 
+    /**
+     * The "My Most Listened" mixes that TIDAL builds from the listening of the account: all time, each year and each month, with the date of each. The newer API
+     * keeps them in the home feed ("Your listening history"), and asks for a browser client, in English so that the titles read the same for everyone.
+     */
+    suspend fun historyMixes(): List<HistoryMix> {
+        val result = ArrayList<HistoryMix>()
+        var cursor: String? = null
+        repeat(10) {
+            currentCoroutineContext().ensureActive()
+            val query = mapOf("deviceType" to "BROWSER", "platform" to "WEB", "locale" to "en_US") + (cursor?.let { mapOf("cursor" to it) } ?: emptyMap())
+            val page = request("home/pages/HISTORY_MIXES/view-all", query, base = apiBaseV2, headers = mapOf("x-tidal-client-version" to "2025.7.16"))
+            result += HistoryParser.mixes(page)
+            cursor = page.optJSONObject("page")?.optString("cursor")?.takeIf { it.isNotBlank() && it != "null" } ?: return result
+        }
+        return result
+    }
+
     /** The quality tags of a song (HIRES_LOSSLESS, LOSSLESS and the like), which say the best that TIDAL has for it. */
     suspend fun trackTags(id: String): List<String> = JsonCodec.tags(request("tracks/$id"))
 
@@ -358,7 +375,7 @@ class TidalClient(
     }
 
     private suspend fun request(path: String, parameters: Map<String, String> = emptyMap(),
-        method: String = "GET", form: Map<String, String>? = null, match: String? = null, base: String = apiBase): JSONObject {
+        method: String = "GET", form: Map<String, String>? = null, match: String? = null, base: String = apiBase, headers: Map<String, String> = emptyMap()): JSONObject {
         val requestGeneration = generation.get()
         for (attempt in 0..1) {
             currentCoroutineContext().ensureActive()
@@ -371,7 +388,7 @@ class TidalClient(
                 }.build()
                 val body = form?.let { values -> FormBody.Builder().apply { values.forEach { (k, v) -> add(k, v) } }.build() }
                 val request = Request.Builder().url(url).header("Authorization", "Bearer $token")
-                    .header("Accept", "application/json").apply { if (match != null) header("If-None-Match", match) }.method(method,
+                    .header("Accept", "application/json").apply { if (match != null) header("If-None-Match", match); headers.forEach { (name, value) -> header(name, value) } }.method(method,
                         body ?: if (method in setOf("POST", "PUT")) ByteArray(0).toRequestBody(null) else null).build()
                 http.newCall(request).execute().use { response ->
                     val text = response.body.string()

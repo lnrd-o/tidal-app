@@ -47,7 +47,9 @@ enum class StoryLayout(val titleRes: Int, val credits: Boolean = false) {
     GLOW(R.string.story_layout_7), SLATE(R.string.story_layout_8), SPLIT(R.string.story_layout_9),
     LINER(R.string.story_layout_10, true), SLEEVE(R.string.story_layout_11, true), POSTER(R.string.story_layout_12, true),
     VINYL(R.string.story_layout_13), POLAROID(R.string.story_layout_14), RECEIPT(R.string.story_layout_15), SPEC(R.string.story_layout_16),
-    TYPE(R.string.story_layout_17), PLAYER(R.string.story_layout_18), RIPPLE(R.string.story_layout_19)
+    TYPE(R.string.story_layout_17), PLAYER(R.string.story_layout_18), RIPPLE(R.string.story_layout_19),
+    HALFTONE(R.string.story_layout_20), EQUALISER(R.string.story_layout_21), CASSETTE(R.string.story_layout_22), MUSEUM(R.string.story_layout_23),
+    FILM(R.string.story_layout_24), NEON(R.string.story_layout_25), MOSAIC(R.string.story_layout_26), TICKET(R.string.story_layout_27)
 }
 
 /** What the credit layouts need besides the track: its release date and who made it. */
@@ -115,6 +117,8 @@ object TidalStoryRenderer {
                 StoryLayout.LINER -> liner(c); StoryLayout.SLEEVE -> sleeve(c); StoryLayout.POSTER -> poster(c)
                 StoryLayout.VINYL -> vinyl(c); StoryLayout.POLAROID -> polaroid(c); StoryLayout.RECEIPT -> receipt(c); StoryLayout.SPEC -> spec(c)
                 StoryLayout.TYPE -> typeCard(c); StoryLayout.PLAYER -> playerCard(c); StoryLayout.RIPPLE -> ripple(c)
+                StoryLayout.HALFTONE -> halftone(c); StoryLayout.EQUALISER -> equaliser(c); StoryLayout.CASSETTE -> cassette(c); StoryLayout.MUSEUM -> museum(c)
+                StoryLayout.FILM -> film(c); StoryLayout.NEON -> neon(c); StoryLayout.MOSAIC -> mosaic(c); StoryLayout.TICKET -> ticket(c)
             }
             bitmap
         }
@@ -469,8 +473,6 @@ object TidalStoryRenderer {
         val title = fit(c, c.track.title, 54f, 700, Color.WHITE, CONTENT, Layout.Alignment.ALIGN_CENTER, 2)
         val artist = fit(c, c.track.artist, 36f, 400, GRAY, CONTENT, Layout.Alignment.ALIGN_CENTER, 1)
         val big = fit(c, word, 300f, 800, tone, CONTENT, Layout.Alignment.ALIGN_CENTER, 1, spacing = .02f)
-        val caption = fit(c, c.context.getString(when (c.tier) { MaxTier.MAX -> R.string.story_spec_caption_max; MaxTier.HIFI -> R.string.story_spec_caption_hifi; else -> R.string.story_spec_caption_lossy }).uppercase(),
-            28f, 600, tone, CONTENT, Layout.Alignment.ALIGN_CENTER, 1, spacing = .2f, mono = true)
         val parts = c.spec.split(" · ").filter { it.isNotBlank() }
         val labels = listOf(R.string.story_spec_format, R.string.story_spec_depth, R.string.story_spec_rate)
         val specRows = if (parts.size == 3) parts.mapIndexed { i, v -> c.context.getString(labels[i]).uppercase() to v } else parts.mapIndexed { i, v -> c.context.getString(listOf(R.string.story_spec_format, R.string.story_spec_rate)[i.coerceAtMost(1)]).uppercase() to v }
@@ -486,7 +488,7 @@ object TidalStoryRenderer {
         }
         val blocks = coverStack(TOP, BOTTOM, 200f, 340f) { size ->
             listOf(coverBlock(c, size, 36f, center = true, radius = 6f, shadow = true), textBlock(c, title, 8f), textBlock(c, artist, 40f)) +
-                (if (word.isNotBlank()) listOf(textBlock(c, big, 0f), textBlock(c, caption, 44f)) else emptyList()) + rowBlocks + listOf(Block(0f, 40f) {}, rowBlock(c, listOf(logoPart(c)), 0f, Align.CENTER, 0f))
+                (if (word.isNotBlank()) listOf(textBlock(c, big, 48f)) else emptyList()) + rowBlocks + listOf(Block(0f, 40f) {}, rowBlock(c, listOf(logoPart(c)), 0f, Align.CENTER, 0f))
         }
         stack(blocks, TOP, BOTTOM)
     }
@@ -504,7 +506,7 @@ object TidalStoryRenderer {
             val chips = chipsPart(c); chips.draw(W - SIDE - chips.width, y + 260f - chips.height)
             val logo = logoPart(c); logo.draw(W - SIDE - logo.width, y)
         }
-        stack(words + artist + footer, TOP, BOTTOM, alignTop = true)
+        stack(words + artist + footer, TOP, BOTTOM)
     }
 
     /** A player: the cover, the title, a seek line and the controls, as on a phone. */
@@ -557,6 +559,244 @@ object TidalStoryRenderer {
         val blocks = listOf(textBlock(c, title, 14f), textBlock(c, artist, 48f),
             rowBlock(c, listOfNotNull(logoPart(c), c.chips.firstOrNull()?.let { chipPart(c, it, toneOf(c, it), false) }), 40f, Align.CENTER, 0f))
         stack(blocks, 1260f, BOTTOM, alignTop = true)
+    }
+
+    // ---- More layouts that draw their own picture ----
+
+    /** The cover as a halftone: a grid of dots, big where the picture is bright and small where it is dark, all in one colour. */
+    private fun halftone(c: Ctx) {
+        c.canvas.drawColor(shade(c.tint, .16f))
+        gradient(c.canvas, 0f, H, 0x00000000, 0xAA000000.toInt())
+        val n = 36
+        val cell = CONTENT / n
+        val top = 290f
+        val sample = c.art?.let { Bitmap.createScaledBitmap(it, n, n, true) }
+        val dot = fillPaint(bright(c.tint))
+        for (row in 0 until n) for (col in 0 until n) {
+            val light = sample?.getPixel(col, row)?.let { (Color.red(it) * .299f + Color.green(it) * .587f + Color.blue(it) * .114f) / 255f } ?: .5f
+            c.canvas.drawCircle(SIDE + col * cell + cell / 2f, top + row * cell + cell / 2f, cell / 2f * (.1f + .92f * light), dot)
+        }
+        sample?.recycle()
+        val title = fit(c, c.track.title, 70f, 700, Color.WHITE, CONTENT, Layout.Alignment.ALIGN_CENTER, 2)
+        val artist = fit(c, c.track.artist, 42f, 400, GRAY, CONTENT, Layout.Alignment.ALIGN_CENTER, 1)
+        stack(listOf(textBlock(c, title, 12f), textBlock(c, artist, 40f), rowBlock(c, listOfNotNull(logoPart(c), c.chips.firstOrNull()?.let { chipPart(c, it, toneOf(c, it), false) }), 40f, Align.CENTER, 0f)),
+            top + CONTENT + 50f, BOTTOM, alignTop = true)
+    }
+
+    /** A bank of equaliser bars, always the same ones for the same song, standing under the cover with their reflection. */
+    private fun equaliser(c: Ctx) {
+        gradient(c.canvas, 0f, H, shade(c.tint, .5f), 0xFF050506.toInt())
+        val size = 440f
+        drawCover(c, (W - size) / 2f, 270f, size, 8f, true)
+        val random = java.util.Random(c.track.id.hashCode().toLong())
+        val bars = 32
+        val pitch = CONTENT / bars
+        val base = 1330f
+        val colour = bright(c.tint)
+        for (i in 0 until bars) {
+            val envelope = (Math.sin(Math.PI * (i + .5) / bars) * .55 + .45).toFloat()
+            val h = (120f + 460f * random.nextFloat()) * envelope
+            val x = SIDE + i * pitch
+            val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, base - h, 0f, base, Color.WHITE, colour, Shader.TileMode.CLAMP) }
+            c.canvas.drawRoundRect(RectF(x + pitch * .15f, base - h, x + pitch * .85f, base), 8f, 8f, bar)
+            c.canvas.drawRoundRect(RectF(x + pitch * .15f, base + 10f, x + pitch * .85f, base + 10f + h * .2f), 8f, 8f, fillPaint((colour and 0x00FFFFFF) or 0x33000000))
+        }
+        val title = fit(c, c.track.title, 56f, 700, Color.WHITE, CONTENT, Layout.Alignment.ALIGN_CENTER, 1)
+        val artist = fit(c, c.track.artist, 38f, 400, GRAY, CONTENT, Layout.Alignment.ALIGN_CENTER, 1)
+        stack(listOf(textBlock(c, title, 8f), textBlock(c, artist, 26f), rowBlock(c, listOfNotNull(logoPart(c), c.chips.firstOrNull()?.let { chipPart(c, it, toneOf(c, it), false) }), 40f, Align.CENTER, 0f)),
+            1470f, BOTTOM, alignTop = true)
+    }
+
+    /** A cassette: the title and the artist written on its label, the reels in its window and the cover under it. */
+    private fun cassette(c: Ctx) {
+        c.canvas.drawColor(shade(c.tint, .22f))
+        gradient(c.canvas, 0f, H, 0x00000000, 0xBB000000.toInt())
+        val left = 100f; val top = 230f; val w = W - 200f; val h = 650f
+        c.canvas.drawRoundRect(RectF(left, top + 24f, left + w, top + h + 24f), 36f, 36f, fillPaint(0x66000000))
+        c.canvas.drawRoundRect(RectF(left, top, left + w, top + h), 36f, 36f, fillPaint(0xFF2A2A2D.toInt()))
+        c.canvas.drawRoundRect(RectF(left, top, left + w, top + h), 36f, 36f, strokePaint(0xFF4A4A50.toInt(), 4f))
+        val label = RectF(left + 50f, top + 50f, left + w - 50f, top + 380f)
+        c.canvas.drawRoundRect(label, 14f, 14f, fillPaint(0xFFF1ECDD.toInt()))
+        c.canvas.drawRoundRect(RectF(label.left, label.top, label.right, label.top + 56f), 14f, 14f, fillPaint(bright(c.tint)))
+        c.canvas.drawRect(label.left, label.top + 30f, label.right, label.top + 56f, fillPaint(bright(c.tint)))
+        c.canvas.drawText(c.context.getString(R.string.story_cassette_side), label.left + 26f, label.top + 40f, textPaint(c, 28f, 700, 0xFF1B1B1D.toInt(), spacing = .16f, mono = true))
+        c.canvas.drawText(c.chips.firstOrNull().orEmpty(), label.right - 26f, label.top + 40f, textPaint(c, 28f, 700, 0xFF1B1B1D.toInt(), Paint.Align.RIGHT, .12f, mono = true))
+        val title = fit(c, c.track.title, 58f, 700, 0xFF1B1B1D.toInt(), label.width() - 60f, Layout.Alignment.ALIGN_NORMAL, 2)
+        val artist = fit(c, c.track.artist, 38f, 500, 0xFF5A564C.toInt(), label.width() - 60f, Layout.Alignment.ALIGN_NORMAL, 1)
+        c.canvas.save(); c.canvas.translate(label.left + 30f, label.top + 84f); title.draw(c.canvas); c.canvas.restore()
+        c.canvas.save(); c.canvas.translate(label.left + 30f, label.top + 84f + title.height + 8f); artist.draw(c.canvas); c.canvas.restore()
+        val window = RectF(left + 190f, top + 430f, left + w - 190f, top + 570f)
+        c.canvas.drawRoundRect(window, 70f, 70f, fillPaint(0xFF0E0E10.toInt()))
+        c.canvas.drawRoundRect(window, 70f, 70f, strokePaint(0xFF55555B.toInt(), 3f))
+        c.canvas.drawRect(window.left + 70f, window.centerY() - 7f, window.right - 70f, window.centerY() + 7f, fillPaint(0xFF5B3A24.toInt()))
+        for (cx in listOf(window.left + 70f, window.right - 70f)) {
+            c.canvas.drawCircle(cx, window.centerY(), 54f, fillPaint(0xFFDAD5C5.toInt()))
+            c.canvas.drawCircle(cx, window.centerY(), 24f, fillPaint(0xFF0E0E10.toInt()))
+            for (k in 0 until 6) { val a = Math.PI / 3 * k; c.canvas.drawLine(cx + Math.cos(a).toFloat() * 24f, window.centerY() + Math.sin(a).toFloat() * 24f, cx + Math.cos(a).toFloat() * 44f, window.centerY() + Math.sin(a).toFloat() * 44f, strokePaint(0xFF0E0E10.toInt(), 6f)) }
+        }
+        for ((sx, sy) in listOf(left + 38f to top + 38f, left + w - 38f to top + 38f, left + 38f to top + h - 38f, left + w - 38f to top + h - 38f)) {
+            c.canvas.drawCircle(sx, sy, 14f, fillPaint(0xFF8A8A92.toInt())); c.canvas.drawLine(sx - 8f, sy, sx + 8f, sy, strokePaint(0xFF3A3A40.toInt(), 3f))
+        }
+        val size = 500f
+        drawCover(c, (W - size) / 2f, 985f, size, 8f, true)
+        rowBlock(c, listOf(logoPart(c)), 0f, Align.CENTER, 0f).draw(1570f)
+    }
+
+    /** A framed picture on a gallery wall, lit from above, with a plaque under it that names it as a museum would. */
+    private fun museum(c: Ctx) {
+        gradient(c.canvas, 0f, H, shade(c.tint, .36f), shade(c.tint, .12f))
+        c.canvas.drawPath(Path().apply { moveTo(W / 2f - 90f, 0f); lineTo(W / 2f + 90f, 0f); lineTo(W / 2f + 500f, 1250f); lineTo(W / 2f - 500f, 1250f); close() },
+            Paint().apply { shader = LinearGradient(0f, 0f, 0f, 1250f, 0x38FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP) })
+        val frame = 700f; val fx = (W - frame) / 2f; val fy = 250f
+        c.canvas.drawRect(fx, fy, fx + frame, fy + frame, Paint().apply { color = 0xFF000000.toInt(); setShadowLayer(50f, 12f, 28f, 0xAA000000.toInt()) })
+        c.canvas.drawRect(fx, fy, fx + frame, fy + frame, fillPaint(0xFF4A3524.toInt()))
+        c.canvas.drawRect(fx + 14f, fy + 14f, fx + frame - 14f, fy + frame - 14f, strokePaint(0xFF6E4F36.toInt(), 6f))
+        c.canvas.drawRect(fx + 34f, fy + 34f, fx + frame - 34f, fy + frame - 34f, strokePaint(0xFF2A1D13.toInt(), 6f))
+        c.canvas.drawRect(fx + 44f, fy + 44f, fx + frame - 44f, fy + frame - 44f, fillPaint(0xFFF3EFE6.toInt()))
+        val inner = frame - 2 * 104f
+        drawCover(c, fx + 104f, fy + 104f, inner, 0f, false)
+        c.canvas.drawRect(fx + 104f, fy + 104f, fx + 104f + inner, fy + 104f + inner, strokePaint(0x33000000, 3f))
+        val pw = 640f; val px = (W - pw) / 2f; val py = fy + frame + 80f
+        val year = c.details.releaseDate?.take(4)?.takeIf { it.length == 4 }
+        val title = fit(c, c.track.title, 44f, 700, 0xFF211E18.toInt(), pw - 70f, Layout.Alignment.ALIGN_NORMAL, 2)
+        val artist = fit(c, c.track.artist + if (year != null) ", $year" else "", 32f, 500, 0xFF4E493D.toInt(), pw - 70f, Layout.Alignment.ALIGN_NORMAL, 1)
+        val medium = fit(c, c.context.getString(when (c.tier) { MaxTier.MAX -> R.string.story_museum_max; MaxTier.HIFI -> R.string.story_museum_hifi; else -> R.string.story_museum_other }),
+            24f, 500, 0xFF6C6757.toInt(), pw - 70f, Layout.Alignment.ALIGN_NORMAL, 1, mono = true)
+        val ph = 35f + title.height + 8f + artist.height + 14f + medium.height + 35f
+        c.canvas.drawRect(px, py, px + pw, py + ph, Paint().apply { color = 0xFF000000.toInt(); setShadowLayer(24f, 0f, 12f, 0x88000000.toInt()) })
+        c.canvas.drawRect(px, py, px + pw, py + ph, fillPaint(0xFFD9D2BC.toInt()))
+        c.canvas.drawRect(px + 8f, py + 8f, px + pw - 8f, py + ph - 8f, strokePaint(0x44000000, 2f))
+        var y = py + 35f
+        c.canvas.save(); c.canvas.translate(px + 35f, y); title.draw(c.canvas); c.canvas.restore(); y += title.height + 8f
+        c.canvas.save(); c.canvas.translate(px + 35f, y); artist.draw(c.canvas); c.canvas.restore(); y += artist.height + 14f
+        c.canvas.save(); c.canvas.translate(px + 35f, y); medium.draw(c.canvas); c.canvas.restore()
+        rowBlock(c, listOfNotNull(logoPart(c), c.chips.firstOrNull()?.let { chipPart(c, it, toneOf(c, it), false) }), 40f, Align.CENTER, 0f).draw(maxOf(py + ph + 60f, 1560f).coerceAtMost(1612f))
+    }
+
+    /** Three frames of a film strip: the cover as it is, in sepia and in black and white, between the holes that pull the film. */
+    private fun film(c: Ctx) {
+        c.canvas.drawColor(0xFF0B0B0C.toInt())
+        val stripW = 700f; val sx = (W - stripW) / 2f; val stripH = 1290f
+        c.canvas.drawRect(sx, 0f, sx + stripW, stripH, fillPaint(0xFF171717.toInt()))
+        var hole = 18f
+        while (hole < stripH - 30f) {
+            for (x in listOf(sx + 20f, sx + stripW - 48f)) c.canvas.drawRoundRect(RectF(x, hole, x + 28f, hole + 40f), 7f, 7f, fillPaint(0xFF060606.toInt()))
+            hole += 64f
+        }
+        val fw = 460f; val fh = 345f; val fx = sx + (stripW - fw) / 2f
+        val sepia = android.graphics.ColorMatrix(floatArrayOf(.393f, .769f, .189f, 0f, 0f, .349f, .686f, .168f, 0f, 0f, .272f, .534f, .131f, 0f, 0f, 0f, 0f, 0f, 1f, 0f))
+        val mono = android.graphics.ColorMatrix().apply { setSaturation(0f) }
+        val filters = listOf<android.graphics.ColorMatrix?>(null, sepia, mono)
+        val art = c.art
+        for (i in 0 until 3) {
+            val top = 110f + i * (fh + 52f)
+            val target = RectF(fx, top, fx + fw, top + fh)
+            if (art != null) {
+                val cropH = (art.width * fh / fw).toInt().coerceAtMost(art.height)
+                val src = android.graphics.Rect(0, (art.height - cropH) / 2, art.width, (art.height - cropH) / 2 + cropH)
+                c.canvas.drawBitmap(art, src, target, Paint(Paint.FILTER_BITMAP_FLAG).apply { filters[i]?.let { colorFilter = android.graphics.ColorMatrixColorFilter(it) } })
+            } else c.canvas.drawRect(target, fillPaint(shade(c.tint, .5f)))
+            c.canvas.drawText("${i + 11}  ▶  ${i + 11}A", fx, top - 12f, textPaint(c, 22f, 500, 0xFFE59A3C.toInt(), spacing = .1f, mono = true))
+        }
+        val title = fit(c, c.track.title, 62f, 700, Color.WHITE, CONTENT, Layout.Alignment.ALIGN_CENTER, 2)
+        val artist = fit(c, c.track.artist, 40f, 400, GRAY, CONTENT, Layout.Alignment.ALIGN_CENTER, 1)
+        stack(listOf(textBlock(c, title, 10f), textBlock(c, artist, 30f), rowBlock(c, listOfNotNull(logoPart(c), c.chips.firstOrNull()?.let { chipPart(c, it, toneOf(c, it), false) }), 40f, Align.CENTER, 0f)),
+            stripH + 40f, BOTTOM, alignTop = true)
+    }
+
+    /** The title as a neon sign on a dark wall, glowing in the colour of the cover. */
+    private fun neon(c: Ctx) {
+        c.canvas.drawColor(0xFF07050A.toInt())
+        c.art?.let { backdropImage(c.canvas, it, .32f, 0f, H) }
+        gradient(c.canvas, 0f, H, 0xAA07050A.toInt(), 0xF007050A.toInt())
+        var brick = 120f
+        while (brick < H) { c.canvas.drawRect(0f, brick, W, brick + 2f, fillPaint(0x0DFFFFFF)); brick += 70f }
+        val colour = bright(c.tint)
+        drawCircleCover(c, W / 2f, 400f, 150f)
+        c.canvas.drawCircle(W / 2f, 400f, 166f, strokePaint((colour and 0x00FFFFFF) or 0xAA000000.toInt(), 6f).apply { maskFilter = android.graphics.BlurMaskFilter(18f, android.graphics.BlurMaskFilter.Blur.NORMAL) })
+        c.canvas.drawCircle(W / 2f, 400f, 166f, strokePaint(colour, 3f))
+        val box = RectF(SIDE, 640f, W - SIDE, 1330f)
+        val glowing = strokePaint((colour and 0x00FFFFFF) or 0xCC000000.toInt(), 14f).apply { maskFilter = android.graphics.BlurMaskFilter(30f, android.graphics.BlurMaskFilter.Blur.NORMAL) }
+        c.canvas.drawRoundRect(box, 60f, 60f, glowing)
+        c.canvas.drawRoundRect(box, 60f, 60f, strokePaint(colour, 6f))
+        c.canvas.drawRoundRect(RectF(box.left + 14f, box.top + 14f, box.right - 14f, box.bottom - 14f), 48f, 48f, strokePaint((colour and 0x00FFFFFF) or 0x55000000, 2f))
+        val lines = c.track.title.split(" ").filter { it.isNotBlank() }.chunked(2).take(3).map { it.joinToString(" ") }
+        val layouts = lines.map { fit(c, it.uppercase(), 130f, 800, Color.WHITE, box.width() - 110f, Layout.Alignment.ALIGN_CENTER, 1) }
+        val total = layouts.sumOf { it.height.toDouble() }.toFloat() + 14f * (layouts.size - 1).coerceAtLeast(0)
+        var y = box.centerY() - total / 2f
+        for (layout in layouts) {
+            for ((radius, alpha) in listOf(70f to 1f, 28f to 1f)) { layout.paint.setShadowLayer(radius, 0f, 0f, colour); layout.paint.color = (colour and 0x00FFFFFF) or ((alpha * 255).toInt() shl 24); c.canvas.save(); c.canvas.translate(box.left + 55f, y); layout.draw(c.canvas); c.canvas.restore() }
+            layout.paint.clearShadowLayer(); layout.paint.color = 0xFFFFF4F0.toInt()
+            c.canvas.save(); c.canvas.translate(box.left + 55f, y); layout.draw(c.canvas); c.canvas.restore()
+            y += layout.height + 14f
+        }
+        val artist = fit(c, c.track.artist.uppercase(), 42f, 600, 0xFFE8E0F0.toInt(), CONTENT, Layout.Alignment.ALIGN_CENTER, 1, spacing = .2f, mono = true)
+        stack(listOf(textBlock(c, artist, 40f), rowBlock(c, listOfNotNull(logoPart(c), c.chips.firstOrNull()?.let { chipPart(c, it, toneOf(c, it), false) }), 40f, Align.CENTER, 0f)), 1390f, BOTTOM, alignTop = true)
+    }
+
+    /** The cover made of a few big square tiles, each in the average colour of its part of the picture. */
+    private fun mosaic(c: Ctx) {
+        c.canvas.drawColor(0xFF0A0A0B.toInt())
+        gradient(c.canvas, 0f, 900f, (shade(c.tint, .3f) and 0x00FFFFFF) or 0x55000000, 0x00000000)
+        val n = 14
+        val gap = 8f
+        val cell = (CONTENT - gap * (n - 1)) / n
+        val top = 280f
+        val sample = c.art?.let { Bitmap.createScaledBitmap(it, n, n, true) }
+        for (row in 0 until n) for (col in 0 until n) {
+            val colour = sample?.getPixel(col, row) ?: shade(c.tint, .5f)
+            c.canvas.drawRoundRect(RectF(SIDE + col * (cell + gap), top + row * (cell + gap), SIDE + col * (cell + gap) + cell, top + row * (cell + gap) + cell), 10f, 10f, fillPaint(colour or 0xFF000000.toInt()))
+        }
+        sample?.recycle()
+        val title = fit(c, c.track.title, 66f, 700, Color.WHITE, CONTENT, Layout.Alignment.ALIGN_CENTER, 2)
+        val artist = fit(c, c.track.artist, 42f, 400, GRAY, CONTENT, Layout.Alignment.ALIGN_CENTER, 1)
+        stack(listOf(textBlock(c, title, 12f), textBlock(c, artist, 40f), rowBlock(c, listOfNotNull(logoPart(c), c.chips.firstOrNull()?.let { chipPart(c, it, toneOf(c, it), false) }), 40f, Align.CENTER, 0f)),
+            top + CONTENT + 50f, BOTTOM, alignTop = true)
+    }
+
+    /** A concert ticket with a perforated stub: the cover and the title on the ticket, the length, tempo and key on the stub, and the quality in a box. */
+    private fun ticket(c: Ctx) {
+        c.canvas.drawColor(shade(c.tint, .2f))
+        gradient(c.canvas, 0f, H, 0x00000000, 0xBB000000.toInt())
+        val left = 110f; val right = W - 110f; val top = 220f; val bottom = 1690f; val cut = 1170f
+        val paper = Path().apply { addRoundRect(RectF(left, top, right, bottom), 28f, 28f, Path.Direction.CW) }
+        paper.op(Path().apply { addCircle(left, cut, 38f, Path.Direction.CW); addCircle(right, cut, 38f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
+        c.canvas.drawPath(paper, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt(); setShadowLayer(40f, 0f, 20f, 0x99000000.toInt()) })
+        c.canvas.drawPath(paper, fillPaint(0xFFF3E9D2.toInt()))
+        val ink = 0xFF1E1B16.toInt(); val faint = 0xFF857D6B.toInt()
+        c.canvas.save(); c.canvas.clipPath(paper)
+        c.canvas.drawRect(left, top, right, top + 78f, fillPaint(bright(c.tint)))
+        c.canvas.restore()
+        c.canvas.drawText(c.context.getString(R.string.story_ticket_admit), W / 2f, top + 52f, textPaint(c, 36f, 800, ink, Paint.Align.CENTER, .3f, mono = true))
+        val size = 560f
+        drawCover(c, (W - size) / 2f, top + 126f, size, 4f, false)
+        val width = right - left - 100f
+        val title = fit(c, c.track.title, 54f, 700, ink, width, Layout.Alignment.ALIGN_CENTER, 2)
+        val artist = fit(c, c.track.artist, 36f, 500, faint, width, Layout.Alignment.ALIGN_CENTER, 1)
+        c.canvas.save(); c.canvas.translate(left + 50f, top + 126f + size + 36f); title.draw(c.canvas); c.canvas.restore()
+        c.canvas.save(); c.canvas.translate(left + 50f, top + 126f + size + 36f + title.height + 6f); artist.draw(c.canvas); c.canvas.restore()
+        var dash = left + 60f
+        while (dash < right - 60f) { c.canvas.drawRect(dash, cut - 2f, minOf(dash + 16f, right - 60f), cut + 2f, fillPaint(faint)); dash += 30f }
+        val columns = listOf(
+            c.context.getString(R.string.story_row_length) to clock(c.track.durationMs),
+            c.context.getString(R.string.story_row_bpm) to (c.track.bpm?.toInt()?.toString() ?: "—"),
+            c.context.getString(R.string.story_row_key) to (c.track.key ?: "—"),
+        )
+        val colWidth = (right - left - 100f) / 3f
+        columns.forEachIndexed { i, (label, value) ->
+            val x = left + 50f + i * colWidth + colWidth / 2f
+            c.canvas.drawText(label.uppercase(), x, cut + 90f, textPaint(c, 24f, 600, faint, Paint.Align.CENTER, .14f, mono = true))
+            c.canvas.drawText(value, x, cut + 160f, textPaint(c, 56f, 700, ink, Paint.Align.CENTER, mono = true))
+        }
+        val word = c.chips.firstOrNull().orEmpty()
+        if (word.isNotBlank()) {
+            val box = RectF(W / 2f - 190f, cut + 210f, W / 2f + 190f, cut + 290f)
+            c.canvas.drawRoundRect(box, 14f, 14f, fillPaint(0xFF121214.toInt()))
+            c.canvas.drawText(word, W / 2f, box.centerY() + 18f, textPaint(c, 52f, 800, tierColor(c), Paint.Align.CENTER, .08f))
+        }
+        val random = java.util.Random(c.track.id.hashCode().toLong() + 7)
+        var bx = left + 70f
+        while (bx < right - 70f) { val bw = 3f + random.nextInt(7); c.canvas.drawRect(bx, cut + 330f, minOf(bx + bw, right - 70f), bottom - 60f, fillPaint(ink)); bx += bw + 3f + random.nextInt(6) }
     }
 
     // ---- Credits ----

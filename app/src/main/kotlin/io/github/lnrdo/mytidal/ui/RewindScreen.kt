@@ -65,7 +65,7 @@ fun RewindScreen(vm: MainViewModel, onClose: () -> Unit) {
         if (loaded == null) { failed = true; return@LaunchedEffect }
         val covers = RewindRenderer.pictures(context, loaded)
         pictures = covers; data = loaded
-        pages = RewindSlide.entries.map { RewindRenderer.slide(context, loaded, it, covers, .5f) }
+        pages = RewindSlide.of(loaded).map { RewindRenderer.slide(context, loaded, it, covers, .5f) }
     }
     val pager = rememberPagerState { pages.size.coerceAtLeast(1) }
     val savedToast = stringResource(R.string.share_toast_saved)
@@ -73,7 +73,7 @@ fun RewindScreen(vm: MainViewModel, onClose: () -> Unit) {
         val review = data ?: return
         val covers = pictures ?: return
         scope.launch {
-            val card = RewindRenderer.slide(context, review, RewindSlide.entries[pager.currentPage.coerceIn(0, RewindSlide.entries.lastIndex)], covers, 1f)
+            val card = RewindRenderer.slide(context, review, RewindSlide.of(review).let { it[pager.currentPage.coerceIn(0, it.lastIndex)] }, covers, 1f)
             action(context, card, TidalStoryRenderer.saveStoryToCache(context, card))
         }
     }

@@ -12,8 +12,14 @@ enum class RewindSource { MYTIDAL, TIDAL }
 enum class RewindPersona { NIGHT_OWL, EARLY_BIRD, DAYTIME, EVENING, MARATHON, NONE }
 
 class RewindPlay(val track: Track, val at: Long, val listenedMs: Long)
-class RewindArtist(val name: String, val artistId: String, val artwork: String?, val plays: Int, val minutes: Long)
+/** [score] ranks the artists of the TIDAL listening history, which has no play counts: more points for more songs, and for songs higher in the lists. */
+class RewindArtist(val name: String, val artistId: String, val artwork: String?, val plays: Int, val minutes: Long, val score: Double = 0.0)
 class RewindSong(val track: Track, val plays: Int, val minutes: Long)
+
+/** A month of the TIDAL listening history: its most listened songs, the most listened first. */
+class RewindMonth(val month: Int, val songs: List<Track>) {
+    val top: Track? get() = songs.firstOrNull()
+}
 
 /**
  * A year in review: how much, who, what and when. [byHour], [byWeekday] (Monday first) and [byMonth] count plays (or saves). [max], [hifi], [lossy] and [other] count
@@ -22,7 +28,7 @@ class RewindSong(val track: Track, val plays: Int, val minutes: Long)
 class Rewind(
     val year: Int, val source: RewindSource, val plays: Int, val minutes: Long, val days: Int, val longestStreak: Int,
     val artists: List<RewindArtist>, val songs: List<RewindSong>, val byHour: IntArray, val byWeekday: IntArray, val byMonth: IntArray,
-    val max: Int, val hifi: Int, val lossy: Int, val other: Int, val persona: RewindPersona,
+    val max: Int, val hifi: Int, val lossy: Int, val other: Int, val persona: RewindPersona, val months: List<RewindMonth> = emptyList(),
 ) {
     val isEmpty: Boolean get() = plays == 0
     val peakHour: Int get() = byHour.indices.maxByOrNull { byHour[it] } ?: 0
@@ -82,6 +88,35 @@ object RewindBuilder {
         val streak = longestStreak(dates)
         return Rewind(year, RewindSource.MYTIDAL, inYear.size, inYear.sumOf { it.listenedMs } / 60_000, dates.size, streak, artistsOf(perTrack), songs, byHour, byWeekday, byMonth,
             max, hifi, lossy, other, persona(byHour, streak))
+    }
+
+    private fun weigh(list: List<Track>, into: MutableMap<String, Double>, tracks: MutableMap<String, Track>) {
+        list.forEachIndexed { rank, track -> into.merge(track.id, (list.size - rank).toDouble(), Double::plus); tracks.putIfAbsent(track.id, track) }
+    }
+
+    /**
+     * The year as TIDAL's own listening history tells it: [monthly] are the "My Most Listened" mixes of the months (month number to songs, the most listened first)
+     * and [yearly] the mix of the whole year when TIDAL has made it. TIDAL gives the order and not the counts, so songs and artists are ranked by points: the higher
+     * in a month's list, the more points, and the months add up.
+     */
+    fun fromHistory(year: Int, monthly: Map<Int, List<Track>>, yearly: List<Track>?): Rewind {
+        val months = (1..12).mapNotNull { m -> monthly[m]?.takeIf { it.isNotEmpty() }?.let { RewindMonth(m, it) } }
+        val points = LinkedHashMap<String, Double>(); val tracks = HashMap<String, Track>()
+        months.forEach { weigh(it.songs, points, tracks) }
+        val yearPoints = LinkedHashMap<String, Double>()
+        if (!yearly.isNullOrEmpty()) weigh(yearly, yearPoints, tracks)
+        val ranking = (if (yearPoints.isNotEmpty()) yearPoints else points).entries.sortedByDescending { it.value }.map { it.key }
+        val inMonths = months.flatMap { it.songs }.groupingBy { it.id }.eachCount()
+        val songs = ranking.take(10).map { id -> RewindSong(tracks.getValue(id), inMonths[id] ?: 1, 0) }
+        val byArtist = ranking.groupBy { artistName(tracks.getValue(it)) }
+        val artists = byArtist.map { (name, ids) ->
+            val first = tracks.getValue(ids.first())
+            RewindArtist(name, first.artistId, first.artwork, ids.size, 0, ids.sumOf { (if (yearPoints.isNotEmpty()) yearPoints else points).getValue(it) })
+        }.sortedByDescending { it.score }.take(10)
+        var max = 0; var hifi = 0; var lossy = 0; var other = 0
+        for (id in ranking) when (MaxQuality.of(tracks.getValue(id).tags)) { MaxTier.MAX -> max++; MaxTier.HIFI -> hifi++; MaxTier.LOSSY -> lossy++; MaxTier.UNKNOWN -> other++ }
+        val byMonth = IntArray(12) { index -> monthly[index + 1]?.size ?: 0 }
+        return Rewind(year, RewindSource.TIDAL, ranking.size, 0, 0, 0, artists, songs, IntArray(24), IntArray(7), byMonth, max, hifi, lossy, other, RewindPersona.NONE, months)
     }
 
     /** The year as the TIDAL account holds it: the songs saved in it, each with the day it was saved. TIDAL does not tell apps what was played. */

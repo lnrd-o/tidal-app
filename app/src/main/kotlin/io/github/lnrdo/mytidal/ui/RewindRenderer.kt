@@ -31,10 +31,19 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /** The pages of a year in review, in the order that they are shown. */
-enum class RewindSlide { INTRO, MINUTES, TOP_ARTIST, TOP_ARTISTS, TOP_SONGS, RHYTHM, QUALITY, OUTRO }
+enum class RewindSlide {
+    INTRO, MINUTES, TOP_ARTIST, TOP_ARTISTS, TOP_SONGS, RHYTHM, QUALITY, OUTRO, MONTHS_A, MONTHS_B;
+
+    companion object {
+        /** The pages of a review, in order: the played view has minutes and hours, and TIDAL's own listening history has its months. */
+        fun of(data: Rewind): List<RewindSlide> =
+            if (data.source == RewindSource.TIDAL && data.months.isNotEmpty()) listOf(INTRO, MONTHS_A, MONTHS_B, TOP_ARTIST, TOP_ARTISTS, TOP_SONGS, QUALITY, OUTRO)
+            else listOf(INTRO, MINUTES, TOP_ARTIST, TOP_ARTISTS, TOP_SONGS, RHYTHM, QUALITY, OUTRO)
+    }
+}
 
 /** The covers that the pages draw, loaded once: those of the top artists and of the top songs. */
-class RewindPictures(val artists: List<Bitmap?>, val songs: List<Bitmap?>)
+class RewindPictures(val artists: List<Bitmap?>, val songs: List<Bitmap?>, val months: List<Bitmap?> = emptyList())
 
 /**
  * Draws the pages of a year in review as story cards of 1080 by 1920, and also at a smaller size for the preview. Like the story cards, every text is measured and
@@ -51,7 +60,8 @@ object RewindRenderer {
 
     suspend fun pictures(context: Context, data: Rewind): RewindPictures = withContext(Dispatchers.IO) {
         RewindPictures(data.artists.take(5).map { TidalStoryRenderer.loadArtworkBitmap(context, it.artwork.orEmpty()) },
-            data.songs.take(5).map { TidalStoryRenderer.loadArtworkBitmap(context, it.track.artwork.orEmpty()) })
+            data.songs.take(5).map { TidalStoryRenderer.loadArtworkBitmap(context, it.track.artwork.orEmpty()) },
+            data.months.map { TidalStoryRenderer.loadArtworkBitmap(context, it.top?.artwork.orEmpty()) })
     }
 
     /** One page, at [scale] times the size of a story (a half for the preview). */
@@ -75,6 +85,8 @@ object RewindRenderer {
 
     private class Page(val context: Context, val canvas: Canvas, val face: Typeface, val mono: Typeface, val data: Rewind, val pictures: RewindPictures, val tint: Int, val accent: Int) {
         val tidal get() = data.source == RewindSource.TIDAL
+        /** The TIDAL view built from its own listening history (with months), not from the saved songs. */
+        val history get() = tidal && data.months.isNotEmpty()
         val numbers: NumberFormat = NumberFormat.getIntegerInstance(Locale.getDefault())
 
         fun fill(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
@@ -127,6 +139,7 @@ object RewindRenderer {
             when (slide) {
                 RewindSlide.INTRO -> intro(); RewindSlide.MINUTES -> minutes(); RewindSlide.TOP_ARTIST -> topArtist(); RewindSlide.TOP_ARTISTS -> topArtists()
                 RewindSlide.TOP_SONGS -> topSongs(); RewindSlide.RHYTHM -> rhythm(); RewindSlide.QUALITY -> quality(); RewindSlide.OUTRO -> outro()
+                RewindSlide.MONTHS_A -> months(false); RewindSlide.MONTHS_B -> months(true)
             }
         }
 
@@ -138,15 +151,15 @@ object RewindRenderer {
             text(s(R.string.rewind_header, data.year), SIDE, 130f, 30f, 600, accent, 600f, mono = true, spacing = .2f)
             val source = s(if (tidal) R.string.rewind_source_tidal else R.string.rewind_source_app)
             text(source, W - SIDE - 400f, 130f, 26f, 500, GRAY, 400f, Layout.Alignment.ALIGN_OPPOSITE, mono = true, spacing = .16f)
-            val total = RewindSlide.entries.size
-            for (i in 0 until total) canvas.drawCircle(SIDE + 12f + i * 34f, 1800f, if (i == slide.ordinal) 10f else 6f, fill(if (i == slide.ordinal) accent else 0x44FFFFFF))
+            val slides = RewindSlide.of(data)
+            for (i in slides.indices) canvas.drawCircle(SIDE + 12f + i * 34f, 1800f, if (slides[i] == slide) 10f else 6f, fill(if (slides[i] == slide) accent else 0x44FFFFFF))
             text(s(R.string.rewind_brand), W - SIDE - 500f, 1782f, 24f, 500, GRAY, 500f, Layout.Alignment.ALIGN_OPPOSITE, mono = true, spacing = .12f)
         }
 
         fun intro() {
             centred(data.year.toString(), 520f, 380f, 800, Color.WHITE, spacing = -.02f)
             centred(s(R.string.rewind_word).uppercase(), 930f, 160f, 800, accent, spacing = .04f)
-            centred(s(if (tidal) R.string.rewind_intro_tidal else R.string.rewind_intro_app), 1180f, 46f, 400, GRAY, lines = 2)
+            centred(s(if (history) R.string.rewind_intro_history else if (tidal) R.string.rewind_intro_tidal else R.string.rewind_intro_app), 1180f, 46f, 400, GRAY, lines = 2)
             if (data.isEmpty) centred(s(R.string.rewind_empty), 1400f, 40f, 500, Color.WHITE, lines = 3)
         }
 
@@ -166,23 +179,25 @@ object RewindRenderer {
 
         fun topArtist() {
             val top = data.artists.firstOrNull()
-            centred(s(if (tidal) R.string.rewind_top_artist_tidal else R.string.rewind_top_artist).uppercase(), 380f, 34f, 600, GRAY, mono = true, spacing = .2f)
+            centred(s(if (history) R.string.rewind_top_artist_history else if (tidal) R.string.rewind_top_artist_tidal else R.string.rewind_top_artist).uppercase(), 380f, 34f, 600, GRAY, mono = true, spacing = .2f)
             if (top == null) { centred(s(R.string.rewind_empty), 800f, 44f, 500, Color.WHITE, lines = 3); return }
             canvas.drawCircle(W / 2f, 830f, 372f, stroke(accent, 6f))
             circle(pictures.artists.firstOrNull(), W / 2f, 830f, 350f)
             var y = 1260f
             y += centred(top.name, y, 130f, 800, Color.WHITE, lines = 2, spacing = -.01f) + 30f
-            val line = if (tidal) s(R.string.rewind_top_artist_tidal_sub, top.plays) else s(R.string.rewind_top_artist_sub, numbers.format(top.plays), top.minutes / 60, top.minutes % 60)
+            val line = if (history) s(R.string.rewind_top_artist_history_sub, top.plays) else if (tidal) s(R.string.rewind_top_artist_tidal_sub, top.plays) else s(R.string.rewind_top_artist_sub, numbers.format(top.plays), top.minutes / 60, top.minutes % 60)
             centred(line, y, 44f, 500, accent, lines = 2)
         }
 
         fun topArtists() {
-            centred(s(if (tidal) R.string.rewind_artists_tidal else R.string.rewind_artists).uppercase(), 380f, 34f, 600, GRAY, mono = true, spacing = .2f)
+            centred(s(if (history) R.string.rewind_artists_history else if (tidal) R.string.rewind_artists_tidal else R.string.rewind_artists).uppercase(), 380f, 34f, 600, GRAY, mono = true, spacing = .2f)
             val list = data.artists.take(5)
-            val most = (list.firstOrNull()?.plays ?: 1).coerceAtLeast(1)
+            // The history has points and no counts, so its bars follow the points.
+            fun weight(artist: io.github.lnrdo.mytidal.core.RewindArtist) = if (history) artist.score else artist.plays.toDouble()
+            val most = (list.maxOfOrNull(::weight) ?: 1.0).coerceAtLeast(1.0)
             list.forEachIndexed { i, artist ->
                 val y = 500f + i * 235f
-                val bar = (CONTENT * (artist.plays.toFloat() / most)).coerceAtLeast(120f)
+                val bar = (CONTENT * (weight(artist) / most).toFloat()).coerceAtLeast(120f)
                 canvas.drawRect(SIDE, y + 150f, SIDE + bar, y + 160f, fill((accent and 0x00FFFFFF) or 0x66000000))
                 text((i + 1).toString(), SIDE, y + 6f, 110f, 800, if (i == 0) accent else 0x88FFFFFF.toInt(), 120f, mono = true)
                 circle(pictures.artists.getOrNull(i), SIDE + 200f, y + 70f, 62f)
@@ -192,13 +207,14 @@ object RewindRenderer {
         }
 
         fun topSongs() {
-            centred(s(if (tidal) R.string.rewind_songs_tidal else R.string.rewind_songs).uppercase(), 380f, 34f, 600, GRAY, mono = true, spacing = .2f)
+            centred(s(if (history) R.string.rewind_songs_history else if (tidal) R.string.rewind_songs_tidal else R.string.rewind_songs).uppercase(), 380f, 34f, 600, GRAY, mono = true, spacing = .2f)
             data.songs.take(5).forEachIndexed { i, song ->
                 val y = 490f + i * 235f
                 square(pictures.songs.getOrNull(i), SIDE, y, 170f)
-                text(song.track.title, SIDE + 200f, y + 8f, 50f, 700, Color.WHITE, CONTENT - 200f - 150f, lines = 2)
-                text(song.track.artist, SIDE + 200f, y + 118f, 36f, 400, GRAY, CONTENT - 200f - 150f)
-                if (!tidal) text("×" + song.plays, W - SIDE - 150f, y + 50f, 56f, 700, accent, 150f, Layout.Alignment.ALIGN_OPPOSITE, mono = true)
+                val height = text(song.track.title, SIDE + 200f, y + 4f, 50f, 700, Color.WHITE, CONTENT - 200f - 150f, lines = 2)
+                text(song.track.artist, SIDE + 200f, y + 4f + height + 6f, 36f, 400, GRAY, CONTENT - 200f - 150f)
+                if (history) text("#" + (i + 1), W - SIDE - 150f, y + 50f, 56f, 700, accent, 150f, Layout.Alignment.ALIGN_OPPOSITE, mono = true)
+                else if (!tidal) text("×" + song.plays, W - SIDE - 150f, y + 50f, 56f, 700, accent, 150f, Layout.Alignment.ALIGN_OPPOSITE, mono = true)
             }
             if (data.songs.isEmpty()) centred(s(R.string.rewind_empty), 800f, 44f, 500, Color.WHITE, lines = 3)
         }
@@ -252,9 +268,29 @@ object RewindRenderer {
             }
         }
 
+        /** Six months a page: each month with the cover and the title of the song that was listened to most in it. */
+        fun months(second: Boolean) {
+            centred(s(R.string.rewind_months).uppercase(), 380f, 34f, 600, GRAY, mono = true, spacing = .2f)
+            val first = if (second) 7 else 1
+            for (i in 0 until 6) {
+                val month = first + i
+                val entry = data.months.firstOrNull { it.month == month }
+                val y = 470f + i * 215f
+                val picture = pictures.months.getOrNull(data.months.indexOf(entry))
+                if (entry != null) square(picture, SIDE, y, 160f) else canvas.drawRoundRect(RectF(SIDE, y, SIDE + 160f, y + 160f), 10f, 10f, fill(0x22FFFFFF))
+                text(monthName(month - 1).uppercase(), SIDE + 195f, y + 4f, 28f, 600, accent, CONTENT - 195f, mono = true, spacing = .16f)
+                val top = entry?.top
+                if (top != null) {
+                    val height = text(top.title, SIDE + 195f, y + 46f, 46f, 700, Color.WHITE, CONTENT - 195f, lines = 2)
+                    text(top.artist, SIDE + 195f, y + 46f + height + 6f, 34f, 400, GRAY, CONTENT - 195f)
+                } else text("\u2014", SIDE + 195f, y + 46f, 46f, 700, 0x55FFFFFF, CONTENT - 195f)
+            }
+        }
+
         fun outro() {
             val persona = data.persona
             val title = when {
+                history -> data.songs.firstOrNull()?.track?.title.orEmpty()
                 tidal -> if (data.isEmpty) "" else monthName(data.peakMonth).uppercase()
                 else -> when (persona) {
                     RewindPersona.NIGHT_OWL -> s(R.string.rewind_persona_night); RewindPersona.EARLY_BIRD -> s(R.string.rewind_persona_early)
@@ -263,6 +299,7 @@ object RewindRenderer {
                 }
             }
             val text = when {
+                history -> data.songs.firstOrNull()?.track?.artist.orEmpty()
                 tidal -> if (data.isEmpty) "" else s(R.string.rewind_outro_tidal)
                 else -> when (persona) {
                     RewindPersona.NIGHT_OWL -> s(R.string.rewind_persona_night_text); RewindPersona.EARLY_BIRD -> s(R.string.rewind_persona_early_text)
@@ -270,7 +307,7 @@ object RewindRenderer {
                     RewindPersona.MARATHON -> s(R.string.rewind_persona_marathon_text, data.longestStreak); RewindPersona.NONE -> ""
                 }
             }
-            centred(s(if (tidal) R.string.rewind_outro_tidal_label else R.string.rewind_persona_label).uppercase(), 480f, 34f, 600, GRAY, mono = true, spacing = .2f)
+            centred(s(if (history) R.string.rewind_outro_history_label else if (tidal) R.string.rewind_outro_tidal_label else R.string.rewind_persona_label).uppercase(), 480f, 34f, 600, GRAY, mono = true, spacing = .2f)
             var y = 640f
             if (title.isNotBlank()) y += centred(title, y, 170f, 800, accent, lines = 2, spacing = -.01f) + 40f
             if (text.isNotBlank()) y += centred(text, y, 46f, 400, Color.WHITE, lines = 4) + 80f

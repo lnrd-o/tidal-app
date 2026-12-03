@@ -4,6 +4,16 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.1.7] - 2026-12-03
+
+### Added
+
+- Share to story: eight more layouts (Halftone, Equaliser, Cassette, Museum, Film, Neon, Mosaic and Ticket). The Max sheet no longer carries a caption.
+
+### Changed
+
+- Rewind, TIDAL view: it now reads the listening history that TIDAL keeps for the account ("My Most Listened", the top songs of each month of the year), and tells the year month by month, then your most listened artists and songs. An account with no history yet still gets the songs saved in the year.
+
 ## [1.1.6] - 2026-12-02
 
 ### Fixed

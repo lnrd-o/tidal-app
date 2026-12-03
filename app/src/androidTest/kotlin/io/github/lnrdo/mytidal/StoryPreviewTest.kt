@@ -58,10 +58,14 @@ class StoryPreviewTest {
         val months = IntArray(12) { 10 + it * 3 }
         val review = Rewind(2026, RewindSource.MYTIDAL, 842, 3_611, 217, 19, artists, songs, hours, intArrayOf(10, 12, 9, 14, 40, 31, 17), months, 410, 330, 80, 22, RewindPersona.NIGHT_OWL)
         val covers = RewindPictures(artists.map { cover(0xFFF72585.toInt(), 0xFF4361EE.toInt()) }, songs.map { cover(0xFFFFB703.toInt(), 0xFF023047.toInt()) })
-        for (slide in RewindSlide.entries) save(folder, "rewind-app-${slide.name.lowercase()}", RewindRenderer.slide(context, review, slide, covers))
+        for (slide in RewindSlide.of(review)) save(folder, "rewind-app-${slide.name.lowercase()}", RewindRenderer.slide(context, review, slide, covers))
         val tidal = Rewind(2026, RewindSource.TIDAL, 311, 1_210, 96, 6, artists, songs, IntArray(24), intArrayOf(30, 20, 18, 22, 60, 80, 81), months, 150, 120, 30, 11, RewindPersona.NONE)
-        for (slide in RewindSlide.entries) save(folder, "rewind-tidal-${slide.name.lowercase()}", RewindRenderer.slide(context, tidal, slide, covers))
+        for (slide in RewindSlide.of(tidal)) save(folder, "rewind-saved-${slide.name.lowercase()}", RewindRenderer.slide(context, tidal, slide, covers))
+        // TIDAL's own listening history: a month by month of the year, 11 months so far.
+        val history = RewindBuilder.fromHistory(2026, (1..11).associateWith { m -> (1..5).map { track.copy(id = "m$m-$it", title = "Month $m song $it", artist = artists[it - 1].name, tags = listOf("LOSSLESS")) } }, null)
+        val historyCovers = RewindPictures(covers.artists, covers.songs, history.months.map { cover(0xFF2EC4B6.toInt() + it.month * 40, 0xFF011627.toInt()) })
+        for (slide in RewindSlide.of(history)) save(folder, "rewind-history-${slide.name.lowercase()}", RewindRenderer.slide(context, history, slide, historyCovers))
         assertTrue(RewindBuilder.longestStreak(emptyList()) == 0)
-        assertTrue((folder.listFiles()?.size ?: 0) >= StoryLayout.entries.size + 2 * RewindSlide.entries.size)
+        assertTrue((folder.listFiles()?.size ?: 0) >= StoryLayout.entries.size + 24)
     }
 }

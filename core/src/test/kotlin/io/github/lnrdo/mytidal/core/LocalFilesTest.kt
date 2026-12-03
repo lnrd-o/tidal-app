@@ -188,3 +188,35 @@ class RewindTest {
         assertEquals(3, RewindBuilder.longestStreak(days))
     }
 }
+
+class HistoryTest {
+    private fun mix(type: String, id: String, title: String) = """{"type":"MIX","data":{"type":"$type","id":"$id","updated":1,"titleTextInfo":{"text":"$title"}}}"""
+    private fun song(id: String, artist: String, vararg tags: String) = Track(id = id, title = "Song $id", artist = artist, artistId = "a-$artist", tags = tags.toList())
+
+    @Test fun readsTheHistoryMixesAndTheirMonthsAndYears() {
+        val json = org.json.JSONObject("""{"items":[${mix("HISTORY_ALLTIME_MIX", "a", "My Most Listened")},${mix("HISTORY_MONTHLY_MIX", "m", "November 2026")},${mix("HISTORY_YEARLY_MIX", "y", "2025")},${mix("DAILY_MIX", "d", "My Mix 1")}]}""")
+        val mixes = HistoryParser.mixes(json)
+        assertEquals(3, mixes.size)
+        assertEquals(java.time.YearMonth.of(2026, 11), mixes.first { it.isMonthly }.month)
+        assertEquals(2025, mixes.first { it.isYearly }.year)
+        assertNull(mixes.first { it.type == "HISTORY_ALLTIME_MIX" }.month)
+    }
+
+    @Test fun theYearRanksByTheOrderOfEachMonthAndAddsTheMonthsUp() {
+        val a = song("1", "Mina", "HIRES_LOSSLESS"); val b = song("2", "Zed", "LOSSLESS"); val c = song("3", "Mina", "DOLBY_ATMOS"); val d = song("4", "Old")
+        val review = RewindBuilder.fromHistory(2026, mapOf(1 to listOf(a, b, c), 2 to listOf(b, a), 5 to listOf(d, c, a)), null)
+        assertEquals(RewindSource.TIDAL, review.source)
+        assertEquals(listOf(1, 2, 5), review.months.map { it.month })
+        assertEquals("Mina", review.artists.first().name)
+        assertEquals("1", review.songs.first().track.id)
+        assertEquals(1, review.max); assertEquals(1, review.hifi); assertEquals(1, review.lossy); assertEquals(1, review.other)
+        assertEquals(3, review.byMonth.let { it[0] })
+    }
+
+    @Test fun aYearlyMixSetsTheOrderOfTheYear() {
+        val a = song("1", "Mina"); val b = song("2", "Zed")
+        val review = RewindBuilder.fromHistory(2025, mapOf(3 to listOf(a, b)), listOf(b, a))
+        assertEquals("2", review.songs.first().track.id)
+        assertEquals("Zed", review.artists.first().name)
+    }
+}

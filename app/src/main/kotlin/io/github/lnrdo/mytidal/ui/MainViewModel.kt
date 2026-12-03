@@ -711,6 +711,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
+     * The year as TIDAL's own listening history tells it: the "My Most Listened" mixes of each month of the year and, when TIDAL made it, of the whole year. An account
+     * with no history yet gets the songs that it saved in the year instead.
+     */
+    private suspend fun tidalRewind(year: Int): io.github.lnrdo.mytidal.core.Rewind {
+        val mixes = app.tidal.historyMixes()
+        val monthly = mixes.filter { it.month?.year == year }.groupBy { it.month!!.monthValue }.mapValues { (_, list) -> list.maxBy { it.updated } }
+        val yearly = mixes.filter { it.year == year }.maxByOrNull { it.updated }
+        if (monthly.isEmpty() && yearly == null) return io.github.lnrdo.mytidal.core.RewindBuilder.fromSaves(year, app.tidal.savedTracksWithDates().map { it.track to it.savedAt })
+        val songs = monthly.mapValues { (_, mix) -> app.tidal.mixTracks(mix.id) }
+        return io.github.lnrdo.mytidal.core.RewindBuilder.fromHistory(year, songs, yearly?.let { app.tidal.mixTracks(it.id) })
+    }
+
+    /**
      * The year in review of [year]: from what this app recorded as played, or from the TIDAL account (the songs saved in the year, because TIDAL does not tell apps what
      * was played). Null when the account cannot be read.
      */
@@ -724,7 +737,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             io.github.lnrdo.mytidal.core.RewindSource.TIDAL ->
                 if (!app.tidal.signedIn || ui.value.settings.offline) null
-                else runCatching { io.github.lnrdo.mytidal.core.RewindBuilder.fromSaves(year, app.tidal.savedTracksWithDates().map { it.track to it.savedAt }) }.getOrNull()
+                else runCatching { tidalRewind(year) }.getOrNull()
         }
     }
 

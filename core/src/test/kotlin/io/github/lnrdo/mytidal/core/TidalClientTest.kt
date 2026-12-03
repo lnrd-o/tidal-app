@@ -156,6 +156,17 @@ class TidalClientTest {
         assertEquals(2, server.requestCount)
     }
 
+    @Test fun savedTracksWithDatesReadEveryPageAndKeepTheDay() = runBlocking {
+        val first = (1..95).joinToString(",") { """{"created":"2026-12-01T10:00:00.000+0000","item":{"id":$it,"title":"Track $it"}}""" }
+        val second = (96..120).joinToString(",") { """{"created":"2026-03-05T10:00:00.000+0000","item":{"id":$it,"title":"Track $it"}}""" }
+        server.enqueue(MockResponse().setBody("""{"totalNumberOfItems":120,"items":[$first]}"""))
+        server.enqueue(MockResponse().setBody("""{"totalNumberOfItems":120,"items":[$second]}"""))
+        val saves = client.savedTracksWithDates()
+        assertEquals(120, saves.size)
+        assertEquals(java.time.LocalDate.of(2026, 3, 5).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(), saves.last().savedAt)
+        assertEquals(2, server.requestCount)
+    }
+
     @Test fun playlistRemovalRefusesAStaleTrackPosition() = runBlocking {
         server.enqueue(MockResponse().setHeader("ETag", "fresh-version").setBody("{}"))
         server.enqueue(MockResponse().setBody("""{"items":[{"item":{"id":999,"title":"Different track"}}]}"""))

@@ -4,6 +4,12 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.1.6] - 2026-12-02
+
+### Fixed
+
+- Rewind (TIDAL view) read only the first page of saved songs, about 95, so it showed a few weeks of the year. It now reads them all, as the saved songs list does.
+
 ## [1.1.5] - 2026-12-02
 
 ### Added

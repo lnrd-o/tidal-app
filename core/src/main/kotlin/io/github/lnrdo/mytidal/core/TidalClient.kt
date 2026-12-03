@@ -265,16 +265,21 @@ class TidalClient(
     /** A song that the listener saved and when (in milliseconds, or null when TIDAL does not say), for the year in review. */
     class SavedTrack(val track: Track, val savedAt: Long?)
 
-    /** Every saved song with the day it was saved, the latest first. */
-    suspend fun savedTracksWithDates(): List<SavedTrack> = allPages { offset ->
+    /**
+     * Every saved song with the day it was saved, the latest first. A page can hold fewer songs than were asked for while more follow, so it reads on until TIDAL's own
+     * total is reached, as the list of saved songs does.
+     */
+    suspend fun savedTracksWithDates(): List<SavedTrack> = collectPages { offset ->
+        currentCoroutineContext().ensureActive()
         val data = request("users/${userId()}/favorites/tracks", mapOf("limit" to "100", "offset" to "$offset", "order" to "DATE", "orderDirection" to "DESC"))
-        val array = data.optJSONArray("items") ?: return@allPages emptyList()
-        (0 until array.length()).mapNotNull { index ->
+        val array = data.optJSONArray("items")
+        val items = if (array == null) emptyList() else (0 until array.length()).mapNotNull { index ->
             array.optJSONObject(index)?.let { entry ->
                 val day = entry.optString("created").take(10).takeIf { it.length == 10 }?.let { runCatching { java.time.LocalDate.parse(it).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull() }
                 SavedTrack(JsonCodec.track(entry.optJSONObject("item") ?: entry), day)
             }
         }
+        PageOf(items, data.optInt("totalNumberOfItems", -1).takeIf { it >= 0 })
     }
 
     suspend fun credits(kind: String, id: String): List<Credit> =

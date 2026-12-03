@@ -4,6 +4,12 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-03
+
+### Changed
+
+- The app is now a release build: it is shrunk and signed with its own key, and weighs about 97 MB instead of 120 MB. This version is not signed with the old test key, so it does not install over 1.2.0: uninstall that one first (back up from Settings if you want to keep your data).
+
 ## [1.2.0] - 2026-12-03
 
 ### Added

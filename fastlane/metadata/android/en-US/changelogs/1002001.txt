@@ -1,0 +1,1 @@
+- The app is now a release build: it is shrunk and signed with its own key, and weighs about 97 MB instead of 120 MB. This version is not signed with the old test key, so it does not install over 1.2.0: uninstall that one first (back up from Settings if you want to keep your data).

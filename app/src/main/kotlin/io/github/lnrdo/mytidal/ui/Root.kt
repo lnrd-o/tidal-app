@@ -203,6 +203,7 @@ fun OpenTuneRoot(vm: MainViewModel, state: AppState, initialDestination: Destina
 
     stemsTrack?.let { track -> StemsSheet(track, state, vm) { stemsTrack = null } }
     if (spatialSheet) SpatialSheet(state, vm) { spatialSheet = false }
+    if (RewindEntry.open) RewindScreen(vm) { RewindEntry.open = false }
 
     // The sign-in finishes in the browser, so a bar shows while the app exchanges the answer.
     if (state.signingIn) LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding())

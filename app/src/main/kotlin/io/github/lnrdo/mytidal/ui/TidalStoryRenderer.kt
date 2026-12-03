@@ -12,6 +12,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import io.github.lnrdo.mytidal.core.MaxQuality
+import io.github.lnrdo.mytidal.core.MaxTier
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -38,16 +40,19 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
-/** The twelve layouts of the story card. The last three tell the credits of the song. */
+/** The layouts of the story card. Three of them tell the credits of the song, and the Max sheet tells the best quality that TIDAL has for it. */
 enum class StoryLayout(val titleRes: Int, val credits: Boolean = false) {
     CENTERED(R.string.story_layout_1), AURA(R.string.story_layout_2), NOIR(R.string.story_layout_3),
     MINI(R.string.story_layout_4), BACKDROP(R.string.story_layout_5), CARD(R.string.story_layout_6),
     GLOW(R.string.story_layout_7), SLATE(R.string.story_layout_8), SPLIT(R.string.story_layout_9),
-    LINER(R.string.story_layout_10, true), SLEEVE(R.string.story_layout_11, true), POSTER(R.string.story_layout_12, true)
+    LINER(R.string.story_layout_10, true), SLEEVE(R.string.story_layout_11, true), POSTER(R.string.story_layout_12, true),
+    VINYL(R.string.story_layout_13), POLAROID(R.string.story_layout_14), RECEIPT(R.string.story_layout_15), SPEC(R.string.story_layout_16),
+    TYPE(R.string.story_layout_17), PLAYER(R.string.story_layout_18), RIPPLE(R.string.story_layout_19)
 }
 
 /** What the credit layouts need besides the track: its release date and who made it. */
-class StoryDetails(val releaseDate: String? = null, val credits: List<Credit> = emptyList()) {
+/** [maxTags] are the quality tags of the song when the track itself brought none. */
+class StoryDetails(val releaseDate: String? = null, val credits: List<Credit> = emptyList(), val maxTags: List<String> = emptyList()) {
     val isEmpty: Boolean get() = releaseDate == null && credits.isEmpty()
 }
 
@@ -68,10 +73,13 @@ object TidalStoryRenderer {
     private const val BOTTOM = 1670f
     private const val GOLD = 0xFFE3C07A.toInt()
     private const val GRAY = 0xFF9A9A9A.toInt()
+    private const val CYAN = 0xFF22D3EE.toInt()
 
     private class Ctx(
         val context: Context, val canvas: Canvas, val art: Bitmap?, val track: Track, val tint: Int, val chips: List<String>, val maxLabel: String,
         val face: Typeface, val mono: Typeface, val details: StoryDetails,
+        /** The best quality that TIDAL has for the song (not what plays now) and its format, depth and rate as one text, parts told by " \u00b7 ". */
+        val tier: MaxTier = MaxTier.UNKNOWN, val spec: String = "",
     )
 
     /** A piece of a row, with a size and a way to draw itself at a position. */
@@ -84,20 +92,29 @@ object TidalStoryRenderer {
             val bitmap = Bitmap.createBitmap(STORY_WIDTH, STORY_HEIGHT, Bitmap.Config.ARGB_8888)
             val art = loadArtworkBitmap(context, track.artwork.orEmpty())
             val readout = SourceReadout.from(quality)
-            val chips = when (qualityTier(quality)) {
-                QualityTier.MAX -> listOf(context.getString(R.string.badge_max), context.getString(R.string.badge_hifi))
-                QualityTier.HIFI -> listOf(context.getString(R.string.badge_hifi))
-                QualityTier.LOSSY -> listOf(readout.codec)
-                QualityTier.UNKNOWN -> emptyList()
+            // The best that the catalogue has for the song, whatever plays now: a song heard in AAC may be Max.
+            val playing = when (qualityTier(quality)) { QualityTier.MAX -> MaxTier.MAX; QualityTier.HIFI -> MaxTier.HIFI; QualityTier.LOSSY -> MaxTier.LOSSY; QualityTier.UNKNOWN -> MaxTier.UNKNOWN }
+            val tier = MaxQuality.best(MaxQuality.of(track.tags.ifEmpty { details.maxTags }), playing)
+            val chips = when (tier) {
+                MaxTier.MAX -> listOf(context.getString(R.string.badge_max))
+                MaxTier.HIFI -> listOf(context.getString(R.string.badge_hifi))
+                MaxTier.LOSSY -> listOf(readout.codec.ifBlank { context.getString(R.string.badge_aac) })
+                MaxTier.UNKNOWN -> emptyList()
+            }
+            val spec = when (tier) {
+                MaxTier.MAX -> context.getString(R.string.story_spec_max); MaxTier.HIFI -> context.getString(R.string.story_spec_hifi)
+                MaxTier.LOSSY -> context.getString(R.string.story_spec_lossy); MaxTier.UNKNOWN -> ""
             }
             val base = ResourcesCompat.getFont(context, R.font.dm_sans) ?: Typeface.SANS_SERIF
             val mono = ResourcesCompat.getFont(context, R.font.jetbrains_mono) ?: Typeface.MONOSPACE
-            val c = Ctx(context, Canvas(bitmap), art, track, art?.let(::dominant) ?: 0xFF3A3A3A.toInt(), chips, context.getString(R.string.badge_max), base, mono, details)
+            val c = Ctx(context, Canvas(bitmap), art, track, art?.let(::dominant) ?: 0xFF3A3A3A.toInt(), chips, context.getString(R.string.badge_max), base, mono, details, tier, spec)
             when (layout) {
                 StoryLayout.CENTERED -> centered(c); StoryLayout.AURA -> aura(c); StoryLayout.NOIR -> noir(c)
                 StoryLayout.MINI -> mini(c); StoryLayout.BACKDROP -> backdrop(c); StoryLayout.CARD -> card(c)
                 StoryLayout.GLOW -> glow(c); StoryLayout.SLATE -> slate(c); StoryLayout.SPLIT -> split(c)
                 StoryLayout.LINER -> liner(c); StoryLayout.SLEEVE -> sleeve(c); StoryLayout.POSTER -> poster(c)
+                StoryLayout.VINYL -> vinyl(c); StoryLayout.POLAROID -> polaroid(c); StoryLayout.RECEIPT -> receipt(c); StoryLayout.SPEC -> spec(c)
+                StoryLayout.TYPE -> typeCard(c); StoryLayout.PLAYER -> playerCard(c); StoryLayout.RIPPLE -> ripple(c)
             }
             bitmap
         }
@@ -299,6 +316,249 @@ object TidalStoryRenderer {
         stack(blocks, TOP, BOTTOM)
     }
 
+    // ---- Layouts that draw more than text and a cover ----
+
+    private fun fillPaint(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    private fun strokePaint(color: Int, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE; strokeWidth = width }
+
+    private fun textPaint(c: Ctx, size: Float, weight: Int, color: Int, align: Paint.Align = Paint.Align.LEFT, spacing: Float = 0f, mono: Boolean = false) =
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; textSize = size; typeface = styled(if (mono) c.mono else c.face, weight); letterSpacing = spacing; textAlign = align }
+
+    /** A brighter, more saturated version of a colour, for words set large on a dark card. */
+    private fun bright(color: Int): Int {
+        val hsv = FloatArray(3); Color.colorToHSV(color, hsv)
+        hsv[1] = hsv[1].coerceIn(.35f, .8f); hsv[2] = 1f
+        return Color.HSVToColor(hsv)
+    }
+
+    private fun clock(ms: Long): String = if (ms <= 0) "--:--" else "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
+
+    /** The colour of the quality of the song: gold for Max, cyan for HiFi and grey for the rest. */
+    private fun tierColor(c: Ctx): Int = when (c.tier) { MaxTier.MAX -> GOLD; MaxTier.HIFI -> CYAN; else -> 0xFFB8B8B8.toInt() }
+
+    /** The cover as a circle centred at ([cx], [cy]). */
+    private fun drawCircleCover(c: Ctx, cx: Float, cy: Float, radius: Float) {
+        val art = c.art
+        if (art == null) { c.canvas.drawCircle(cx, cy, radius, fillPaint(shade(c.tint, .3f))); return }
+        c.canvas.save()
+        c.canvas.clipPath(Path().apply { addCircle(cx, cy, radius, Path.Direction.CW) })
+        c.canvas.drawBitmap(art, null, RectF(cx - radius, cy - radius, cx + radius, cy + radius), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        c.canvas.restore()
+    }
+
+    /** A record on a deck: grooves and a sheen, the cover as its label, and the tonearm over it. */
+    private fun vinyl(c: Ctx) {
+        c.canvas.drawColor(shade(c.tint, .2f))
+        gradient(c.canvas, 0f, H, 0x00000000, 0xCC000000.toInt())
+        val cx = W / 2f; val cy = 800f; val r = 430f
+        c.canvas.drawCircle(cx, cy + 16f, r, fillPaint(0x66000000))
+        c.canvas.drawCircle(cx, cy, r, fillPaint(0xFF0C0C0D.toInt()))
+        var groove = 190f
+        while (groove < r - 8f) { c.canvas.drawCircle(cx, cy, groove, strokePaint(0x14FFFFFF, 2f)); groove += 11f }
+        val sheen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.SweepGradient(cx, cy, intArrayOf(0x00FFFFFF, 0x24FFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x24FFFFFF, 0x00FFFFFF, 0x00FFFFFF), floatArrayOf(0f, .06f, .12f, .5f, .56f, .62f, 1f))
+        }
+        c.canvas.drawCircle(cx, cy, r - 2f, sheen)
+        drawCircleCover(c, cx, cy, 175f)
+        c.canvas.drawCircle(cx, cy, 175f, strokePaint(0x55000000, 4f))
+        c.canvas.drawCircle(cx, cy, 16f, fillPaint(shade(c.tint, .2f)))
+        // The tonearm: its base, the arm that bends once, and the head over the record.
+        val arm = Path().apply { moveTo(940f, 300f); lineTo(880f, 640f); lineTo(790f, 740f) }
+        c.canvas.drawCircle(940f, 300f, 52f, fillPaint(0xFF2A2A2D.toInt())); c.canvas.drawCircle(940f, 300f, 52f, strokePaint(0xFF5A5A5F.toInt(), 5f))
+        c.canvas.drawPath(arm, strokePaint(0xFFC9C9CE.toInt(), 14f).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND })
+        c.canvas.save(); c.canvas.rotate(42f, 790f, 740f); c.canvas.drawRoundRect(RectF(750f, 718f, 830f, 762f), 8f, 8f, fillPaint(0xFFE4E4E8.toInt())); c.canvas.restore()
+        val title = fit(c, c.track.title, 70f, 700, Color.WHITE, CONTENT, Layout.Alignment.ALIGN_CENTER, 2)
+        val artist = fit(c, c.track.artist, 42f, 400, GRAY, CONTENT, Layout.Alignment.ALIGN_CENTER, 1)
+        val blocks = listOf(textBlock(c, title, 14f), textBlock(c, artist, 44f),
+            rowBlock(c, listOfNotNull(logoPart(c), c.chips.firstOrNull()?.let { chipPart(c, it, toneOf(c, it), false) }), 40f, Align.CENTER, 0f))
+        stack(blocks, 1300f, BOTTOM, alignTop = true)
+    }
+
+    /** A polaroid held by a strip of tape, a little crooked, over the blurred cover. */
+    private fun polaroid(c: Ctx) {
+        c.canvas.drawColor(0xFF0B0B0C.toInt())
+        c.art?.let { backdropImage(c.canvas, it, .55f, 0f, H) }
+        gradient(c.canvas, 0f, H, 0x55000000, 0xAA000000.toInt())
+        val left = 150f; val top = 300f; val width = W - 2 * left; val height = 1120f; val pad = 44f; val size = width - 2 * pad
+        c.canvas.save(); c.canvas.rotate(-4f, W / 2f, 900f)
+        c.canvas.drawRect(left, top, left + width, top + height, Paint().apply { color = 0xFF000000.toInt(); setShadowLayer(48f, 0f, 24f, 0x99000000.toInt()) })
+        c.canvas.drawRect(left, top, left + width, top + height, fillPaint(0xFFF4F1EA.toInt()))
+        drawCover(c, left + pad, top + pad, size, 0f, false)
+        val title = fit(c, c.track.title, 64f, 700, 0xFF1B1B1D.toInt(), width - 2 * pad, Layout.Alignment.ALIGN_NORMAL, 2)
+        val artist = fit(c, c.track.artist, 40f, 400, 0xFF6C6A66.toInt(), width - 2 * pad, Layout.Alignment.ALIGN_NORMAL, 1)
+        val captionTop = top + pad + size + 36f
+        c.canvas.save(); c.canvas.translate(left + pad, captionTop); title.draw(c.canvas); c.canvas.restore()
+        c.canvas.save(); c.canvas.translate(left + pad, captionTop + title.height + 8f); artist.draw(c.canvas); c.canvas.restore()
+        c.canvas.save(); c.canvas.rotate(-6f, W / 2f, top); c.canvas.drawRect(W / 2f - 130f, top - 34f, W / 2f + 130f, top + 34f, fillPaint(0xB0E8D9A0.toInt())); c.canvas.restore()
+        c.canvas.restore()
+        rowBlock(c, listOfNotNull(logoPart(c), c.chips.firstOrNull()?.let { chipPart(c, it, toneOf(c, it), false) }), 40f, Align.CENTER, 0f).draw(1530f)
+    }
+
+    /** A till receipt for the song: what it is in rows, its quality, and a barcode made from its number. */
+    private fun receipt(c: Ctx) {
+        c.canvas.drawColor(shade(c.tint, .28f))
+        gradient(c.canvas, 0f, H, 0x33000000, 0x88000000.toInt())
+        val left = 130f; val right = W - 130f; val top = 210f; val bottom = 1720f
+        val paper = Path().apply {
+            moveTo(left, top)
+            var x = left; var low = true
+            while (x < right) { x = minOf(x + 26f, right); lineTo(x, top + if (low) 22f else 0f); low = !low }
+            lineTo(right, bottom)
+            low = true
+            while (x > left) { x = maxOf(x - 26f, left); lineTo(x, bottom - if (low) 22f else 0f); low = !low }
+            close()
+        }
+        c.canvas.drawPath(paper, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt(); setShadowLayer(40f, 0f, 20f, 0x88000000.toInt()) })
+        c.canvas.drawPath(paper, fillPaint(0xFFF3EFE6.toInt()))
+        val ink = 0xFF1F1E1B.toInt(); val faint = 0xFF8A867D.toInt()
+        val x0 = left + 60f; val x1 = right - 60f; val cw = x1 - x0
+        var y = top + 80f
+        fun centred(text: String, size: Float, weight: Int, color: Int, spacing: Float) {
+            c.canvas.drawText(text, W / 2f, y + size, textPaint(c, size, weight, color, Paint.Align.CENTER, spacing, mono = true)); y += size * 1.5f
+        }
+        fun dashes() { var x = x0; while (x < x1) { c.canvas.drawRect(x, y, minOf(x + 14f, x1), y + 3f, fillPaint(faint)); x += 26f }; y += 30f }
+        centred(c.context.getString(R.string.story_receipt_title), 40f, 700, ink, .06f)
+        centred(c.context.getString(R.string.app_name).uppercase(), 26f, 500, faint, .14f)
+        y += 12f; dashes()
+        // The cover in grey, like a printed picture.
+        val art = c.art
+        val side = 360f
+        if (art != null) c.canvas.drawBitmap(art, null, RectF(W / 2f - side / 2f, y, W / 2f + side / 2f, y + side), Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
+        }) else c.canvas.drawRect(W / 2f - side / 2f, y, W / 2f + side / 2f, y + side, fillPaint(0xFFD0CCC2.toInt()))
+        y += side + 36f; dashes()
+        val rows = listOfNotNull(
+            c.context.getString(R.string.story_row_song) to c.track.title,
+            c.context.getString(R.string.story_row_artist) to c.track.artist,
+            c.track.album.takeIf { it.isNotBlank() }?.let { c.context.getString(R.string.story_row_album) to it },
+            c.track.durationMs.takeIf { it > 0 }?.let { c.context.getString(R.string.story_row_length) to clock(it) },
+            c.track.bpm?.let { c.context.getString(R.string.story_row_bpm) to it.toInt().toString() },
+            c.track.key?.let { c.context.getString(R.string.story_row_key) to it },
+            (c.chips.firstOrNull() ?: "").takeIf { it.isNotBlank() }?.let { c.context.getString(R.string.story_row_quality) to it + if (c.spec.isNotBlank()) "  " + c.spec.substringBefore(" · ") else "" },
+        )
+        for ((label, value) in rows) {
+            val l = fit(c, label.uppercase(), 26f, 600, faint, cw * .28f, Layout.Alignment.ALIGN_NORMAL, 1, spacing = .08f, mono = true)
+            val v = fit(c, value, 30f, 600, ink, cw * .68f, Layout.Alignment.ALIGN_OPPOSITE, 2, mono = true)
+            c.canvas.save(); c.canvas.translate(x0, y + 4f); l.draw(c.canvas); c.canvas.restore()
+            c.canvas.save(); c.canvas.translate(x1 - cw * .68f, y); v.draw(c.canvas); c.canvas.restore()
+            y += maxOf(l.height + 4f, v.height.toFloat()) + 26f
+        }
+        dashes()
+        // The barcode: bars of different widths, always the same ones for the same song.
+        val random = java.util.Random(c.track.id.hashCode().toLong())
+        var bx = x0 + 20f
+        val barTop = y + 10f
+        while (bx < x1 - 20f) {
+            val w = 3f + random.nextInt(8)
+            c.canvas.drawRect(bx, barTop, minOf(bx + w, x1 - 20f), barTop + 130f, fillPaint(ink)); bx += w + 3f + random.nextInt(7)
+        }
+        y = barTop + 130f + 18f
+        c.canvas.drawText(c.track.id.take(24), W / 2f, y + 26f, textPaint(c, 26f, 500, faint, Paint.Align.CENTER, .2f, mono = true)); y += 70f
+        centred(c.context.getString(R.string.story_receipt_thanks), 26f, 500, ink, .1f)
+        centred("T I D A L", 26f, 700, faint, .1f)
+    }
+
+    /** The quality sheet of the song: the best that TIDAL has for it, in gold for Max and cyan for HiFi, with its format, depth and rate. */
+    private fun spec(c: Ctx) {
+        val tone = tierColor(c)
+        c.canvas.drawColor(0xFF070708.toInt())
+        c.canvas.drawCircle(W / 2f, 900f, 700f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.RadialGradient(W / 2f, 900f, 700f, (tone and 0x00FFFFFF) or 0x44000000, 0x00000000, Shader.TileMode.CLAMP)
+        })
+        val word = when (c.tier) { MaxTier.MAX -> c.maxLabel.uppercase(); MaxTier.HIFI -> c.context.getString(R.string.badge_hifi); MaxTier.LOSSY -> c.chips.firstOrNull().orEmpty(); MaxTier.UNKNOWN -> "" }
+        val title = fit(c, c.track.title, 54f, 700, Color.WHITE, CONTENT, Layout.Alignment.ALIGN_CENTER, 2)
+        val artist = fit(c, c.track.artist, 36f, 400, GRAY, CONTENT, Layout.Alignment.ALIGN_CENTER, 1)
+        val big = fit(c, word, 300f, 800, tone, CONTENT, Layout.Alignment.ALIGN_CENTER, 1, spacing = .02f)
+        val caption = fit(c, c.context.getString(when (c.tier) { MaxTier.MAX -> R.string.story_spec_caption_max; MaxTier.HIFI -> R.string.story_spec_caption_hifi; else -> R.string.story_spec_caption_lossy }).uppercase(),
+            28f, 600, tone, CONTENT, Layout.Alignment.ALIGN_CENTER, 1, spacing = .2f, mono = true)
+        val parts = c.spec.split(" · ").filter { it.isNotBlank() }
+        val labels = listOf(R.string.story_spec_format, R.string.story_spec_depth, R.string.story_spec_rate)
+        val specRows = if (parts.size == 3) parts.mapIndexed { i, v -> c.context.getString(labels[i]).uppercase() to v } else parts.mapIndexed { i, v -> c.context.getString(listOf(R.string.story_spec_format, R.string.story_spec_rate)[i.coerceAtMost(1)]).uppercase() to v }
+        val atmos = if ("DOLBY_ATMOS" in c.track.tags) listOf(c.context.getString(R.string.story_spec_atmos).uppercase() to c.context.getString(R.string.story_spec_yes)) else emptyList()
+        val rowBlocks = (specRows + atmos).map { (label, value) ->
+            val l = fit(c, label, 26f, 600, GRAY, CONTENT * .4f, Layout.Alignment.ALIGN_NORMAL, 1, spacing = .12f, mono = true)
+            val v = fit(c, value, 38f, 600, Color.WHITE, CONTENT * .56f, Layout.Alignment.ALIGN_OPPOSITE, 1)
+            Block(64f, 0f) { y ->
+                c.canvas.save(); c.canvas.translate(SIDE, y + 14f); l.draw(c.canvas); c.canvas.restore()
+                c.canvas.save(); c.canvas.translate(W - SIDE - CONTENT * .56f, y + 6f); v.draw(c.canvas); c.canvas.restore()
+                c.canvas.drawRect(SIDE, y + 62f, W - SIDE, y + 63f, fillPaint(0x33FFFFFF))
+            }
+        }
+        val blocks = coverStack(TOP, BOTTOM, 200f, 340f) { size ->
+            listOf(coverBlock(c, size, 36f, center = true, radius = 6f, shadow = true), textBlock(c, title, 8f), textBlock(c, artist, 40f)) +
+                (if (word.isNotBlank()) listOf(textBlock(c, big, 0f), textBlock(c, caption, 44f)) else emptyList()) + rowBlocks + listOf(Block(0f, 40f) {}, rowBlock(c, listOf(logoPart(c)), 0f, Align.CENTER, 0f))
+        }
+        stack(blocks, TOP, BOTTOM)
+    }
+
+    /** The title set large, a line or two words at a time, in the colours of the cover. */
+    private fun typeCard(c: Ctx) {
+        c.canvas.drawColor(shade(c.tint, .26f))
+        gradient(c.canvas, 0f, H, 0x00000000, 0xAA000000.toInt())
+        val lines = c.track.title.split(" ").filter { it.isNotBlank() }.chunked(2).take(4)
+        val accent = bright(c.tint)
+        val words = lines.mapIndexed { i, line -> textBlock(c, fit(c, line.joinToString(" ").uppercase(), 200f, 800, if (i % 2 == 0) Color.WHITE else accent, CONTENT, Layout.Alignment.ALIGN_NORMAL, 1, spacing = -.02f), 4f) }
+        val artist = textBlock(c, fit(c, c.track.artist.uppercase(), 40f, 600, 0xFFC8C8C8.toInt(), CONTENT, Layout.Alignment.ALIGN_NORMAL, 1, spacing = .18f, mono = true), 70f)
+        val footer = Block(260f, 0f) { y ->
+            drawCover(c, SIDE, y, 260f, 4f, true)
+            val chips = chipsPart(c); chips.draw(W - SIDE - chips.width, y + 260f - chips.height)
+            val logo = logoPart(c); logo.draw(W - SIDE - logo.width, y)
+        }
+        stack(words + artist + footer, TOP, BOTTOM, alignTop = true)
+    }
+
+    /** A player: the cover, the title, a seek line and the controls, as on a phone. */
+    private fun playerCard(c: Ctx) {
+        c.canvas.drawColor(0xFF08080A.toInt())
+        c.art?.let { backdropImage(c.canvas, it, .8f, 0f, H) }
+        gradient(c.canvas, 0f, H, 0x88000000.toInt(), 0xE0000000.toInt())
+        val title = fit(c, c.track.title, 62f, 700, Color.WHITE, CONTENT, Layout.Alignment.ALIGN_NORMAL, 2)
+        val artist = fit(c, c.track.artist, 42f, 400, 0xFFB0B0B0.toInt(), CONTENT, Layout.Alignment.ALIGN_NORMAL, 1)
+        val seek = Block(40f, 8f) { y ->
+            val mid = y + 20f
+            c.canvas.drawLine(SIDE, mid, W - SIDE, mid, strokePaint(0x44FFFFFF, 8f).apply { strokeCap = Paint.Cap.ROUND })
+            val at = SIDE + CONTENT * .38f
+            c.canvas.drawLine(SIDE, mid, at, mid, strokePaint(Color.WHITE, 8f).apply { strokeCap = Paint.Cap.ROUND })
+            c.canvas.drawCircle(at, mid, 17f, fillPaint(Color.WHITE))
+        }
+        val times = Block(36f, 44f) { y ->
+            val total = c.track.durationMs
+            c.canvas.drawText(clock((total * .38f).toLong()), SIDE, y + 28f, textPaint(c, 28f, 500, GRAY, mono = true))
+            c.canvas.drawText(if (total > 0) "-" + clock(total - (total * .38f).toLong()) else "--:--", W - SIDE, y + 28f, textPaint(c, 28f, 500, GRAY, Paint.Align.RIGHT, mono = true))
+        }
+        val controls = Block(130f, 40f) { y ->
+            val mid = y + 65f
+            val white = fillPaint(Color.WHITE)
+            fun triangle(x: Float, dir: Float) = c.canvas.drawPath(Path().apply { moveTo(x + dir * 34f, mid); lineTo(x - dir * 22f, mid - 30f); lineTo(x - dir * 22f, mid + 30f); close() }, white)
+            val centre = W / 2f
+            c.canvas.drawCircle(centre, mid, 64f, white)
+            c.canvas.drawRect(centre - 24f, mid - 28f, centre - 8f, mid + 28f, fillPaint(0xFF0A0A0C.toInt())); c.canvas.drawRect(centre + 8f, mid - 28f, centre + 24f, mid + 28f, fillPaint(0xFF0A0A0C.toInt()))
+            triangle(centre - 230f, -1f); triangle(centre - 262f, -1f); triangle(centre + 230f, 1f); triangle(centre + 262f, 1f)
+        }
+        val blocks = coverStack(TOP, BOTTOM, 360f, CONTENT) { size ->
+            listOf(coverBlock(c, size, 56f, center = true, radius = 30f, shadow = true), textBlock(c, title, 10f), textBlock(c, artist, 44f), seek, times, controls,
+                rowBlock(c, listOfNotNull(logoPart(c), c.chips.firstOrNull()?.let { chipPart(c, it, toneOf(c, it), false) }), 40f, Align.CENTER, 0f))
+        }
+        stack(blocks, TOP, BOTTOM)
+    }
+
+    /** The cover as a round label with rings spreading out from it, as from a stone dropped in water. */
+    private fun ripple(c: Ctx) {
+        gradient(c.canvas, 0f, H, shade(c.tint, .5f), 0xFF050506.toInt())
+        val cx = W / 2f; val cy = 780f
+        for (i in 0 until 8) {
+            val alpha = ((.34f - i * .04f).coerceAtLeast(.04f) * 255).toInt()
+            c.canvas.drawCircle(cx, cy, 360f + i * 96f, strokePaint((alpha shl 24) or 0x00FFFFFF, 3f))
+        }
+        c.canvas.drawCircle(cx, cy + 12f, 340f, fillPaint(0x66000000))
+        drawCircleCover(c, cx, cy, 330f)
+        val title = fit(c, c.track.title, 68f, 700, Color.WHITE, CONTENT, Layout.Alignment.ALIGN_CENTER, 2)
+        val artist = fit(c, c.track.artist, 42f, 400, 0xFFB8B8B8.toInt(), CONTENT, Layout.Alignment.ALIGN_CENTER, 1)
+        val blocks = listOf(textBlock(c, title, 14f), textBlock(c, artist, 48f),
+            rowBlock(c, listOfNotNull(logoPart(c), c.chips.firstOrNull()?.let { chipPart(c, it, toneOf(c, it), false) }), 40f, Align.CENTER, 0f))
+        stack(blocks, 1260f, BOTTOM, alignTop = true)
+    }
+
     // ---- Credits ----
 
     /** The roles of the song that the cards tell, in this order, with the names of the people who have them. */
@@ -447,7 +707,8 @@ object TidalStoryRenderer {
         }
     }
 
-    private fun toneOf(c: Ctx, label: String) = if (label == c.maxLabel) GOLD else 0xFFC8C8C8.toInt()
+    /** Gold for Max, cyan for HiFi and light grey for the rest. */
+    private fun toneOf(c: Ctx, label: String) = when (label) { c.maxLabel -> GOLD; c.context.getString(R.string.badge_hifi) -> CYAN; else -> 0xFFC8C8C8.toInt() }
 
     /** The TIDAL mark: four diamonds and the tracked name. */
     private fun logoPart(c: Ctx): Part {
@@ -473,7 +734,7 @@ object TidalStoryRenderer {
     }
 
     /** Four diamonds in the arrangement of the TIDAL mark. */
-    private fun diamonds(canvas: Canvas, x: Float, y: Float, size: Float) {
+    internal fun diamonds(canvas: Canvas, x: Float, y: Float, size: Float) {
         // The mark is [size] wide and a little less than that tall.
         val unit = size / 6f
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
@@ -510,18 +771,18 @@ object TidalStoryRenderer {
         small.recycle(); mid.recycle()
     }
 
-    private fun styled(base: Typeface, value: Int): Typeface =
+    internal fun styled(base: Typeface, value: Int): Typeface =
         if (Build.VERSION.SDK_INT >= 28) Typeface.create(base, value, false) else Typeface.create(base, if (value >= 600) Typeface.BOLD else Typeface.NORMAL)
 
     /** A dark version of a colour. [amount] is the brightness that it keeps. */
-    private fun shade(color: Int, amount: Float): Int {
+    internal fun shade(color: Int, amount: Float): Int {
         val hsv = FloatArray(3); Color.colorToHSV(color, hsv)
         hsv[2] = (hsv[2] * amount).coerceIn(0f, 1f); hsv[1] = (hsv[1] * .9f).coerceIn(0f, 1f)
         return Color.HSVToColor(hsv)
     }
 
     /** The colour of the cover that stands out most: the average of a small copy, weighted toward saturated pixels. */
-    private fun dominant(art: Bitmap): Int {
+    internal fun dominant(art: Bitmap): Int {
         val small = Bitmap.createScaledBitmap(art, 16, 16, true)
         var r = 0.0; var g = 0.0; var b = 0.0; var total = 0.0
         val hsv = FloatArray(3)
@@ -535,7 +796,7 @@ object TidalStoryRenderer {
     }
 
     /** Loads the cover into a software bitmap. Coil decodes into hardware bitmaps, which a canvas cannot draw. */
-    private suspend fun loadArtworkBitmap(context: Context, uriString: String): Bitmap? = withContext(Dispatchers.IO) {
+    internal suspend fun loadArtworkBitmap(context: Context, uriString: String): Bitmap? = withContext(Dispatchers.IO) {
         if (uriString.isBlank()) return@withContext null
         try {
             val result = SingletonImageLoader.get(context).execute(ImageRequest.Builder(context).data(uriString).build())
@@ -582,8 +843,31 @@ object TidalStoryRenderer {
         runCatching { context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_story_preview_title)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
-    fun saveStoryToGallery(context: Context, bitmap: Bitmap, track: Track): Boolean = runCatching {
-        val filename = "TidalStory_${track.id}_${System.currentTimeMillis()}.png"
+    fun saveStoryToGallery(context: Context, bitmap: Bitmap, track: Track): Boolean = saveImageToGallery(context, bitmap, "TidalStory_${track.id}_${System.currentTimeMillis()}.png")
+
+    /** Opens the Instagram Stories composer with an image of any kind as its background; [text] goes with it where the system share sheet takes over. */
+    fun shareImageToInstagram(context: Context, imageUri: Uri, text: String): Boolean {
+        runCatching { context.grantUriPermission("com.instagram.android", imageUri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val intent = Intent("com.instagram.share.ADD_TO_STORY").apply {
+            setDataAndType(imageUri, "image/png")
+            setPackage("com.instagram.android")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra("source_application", context.packageName)
+        }
+        return try { context.startActivity(intent); true } catch (_: Throwable) { shareImage(context, imageUri, text); false }
+    }
+
+    fun shareImage(context: Context, imageUri: Uri, text: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, imageUri)
+            putExtra(Intent.EXTRA_TEXT, text)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_story_preview_title)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    fun saveImageToGallery(context: Context, bitmap: Bitmap, filename: String): Boolean = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, filename)

@@ -245,6 +245,13 @@ class LibraryStore(context: Context, databaseName: String = "library.db") : SQLi
         buildList { while (it.moveToNext()) add(PlayEntry(JsonCodec.decodeTrack(JSONObject(it.getString(0))), it.getLong(1), it.getLong(2))) }
     }
 
+    /** Every listen from [from] (inclusive) to [to] (exclusive), oldest first: the year in review reads them. */
+    @Synchronized fun playsIn(from: Long, to: Long): List<PlayEntry> = readableDatabase.rawQuery(
+        "SELECT t.payload, p.played_at, p.listened_ms FROM plays p JOIN tracks t ON t.id=p.track_id WHERE p.played_at>=? AND p.played_at<? ORDER BY p.played_at",
+        arrayOf(from.toString(), to.toString())).use {
+        buildList { while (it.moveToNext()) add(PlayEntry(JsonCodec.decodeTrack(JSONObject(it.getString(0))), it.getLong(1), it.getLong(2))) }
+    }
+
     /** Adds history entries that are not stored yet and returns how many were new. */
     @Synchronized fun importPlays(entries: List<PlayEntry>): Int {
         var added = 0

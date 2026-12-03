@@ -55,6 +55,24 @@ fun ListenScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit,
     PullToRefreshBox(isRefreshing = (forYou?.loading == true || home?.loading == true) && forYou?.page != null,
         onRefresh = { if (online) { pages.load(PageRoute.ForYou, true); pages.load(PageRoute.Home, true); vm.sync() } }, modifier = Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
+        // The year in review, from November: it invites to see the year.
+        if (RewindEntry.inSeason) item {
+            Card(
+                onClick = { RewindEntry.open = true },
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)
+            ) {
+                Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(OpenTuneIcons.AutoAwesome, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                        Text(stringResource(R.string.rewind_title, RewindEntry.year), style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text(stringResource(R.string.rewind_banner_text), Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .8f))
+                    }
+                    Icon(OpenTuneIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+            }
+        }
         // AI Smart Flow Recommendation Stream
         item {
             Card(

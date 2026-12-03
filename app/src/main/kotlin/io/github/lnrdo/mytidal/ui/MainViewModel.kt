@@ -710,6 +710,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ListeningStats(plays, listened / 3_600_000, listened / 60_000 % 60, tracks.take(25), artists)
     }
 
+    /**
+     * The year in review of [year]: from what this app recorded as played, or from the TIDAL account (the songs saved in the year, because TIDAL does not tell apps what
+     * was played). Null when the account cannot be read.
+     */
+    suspend fun rewind(source: io.github.lnrdo.mytidal.core.RewindSource, year: Int): io.github.lnrdo.mytidal.core.Rewind? = withContext(Dispatchers.IO) {
+        when (source) {
+            io.github.lnrdo.mytidal.core.RewindSource.MYTIDAL -> {
+                val zone = java.time.ZoneId.systemDefault()
+                val from = java.time.LocalDate.of(year, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+                val to = java.time.LocalDate.of(year + 1, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+                io.github.lnrdo.mytidal.core.RewindBuilder.fromPlays(year, app.library.playsIn(from, to).map { io.github.lnrdo.mytidal.core.RewindPlay(it.track, it.playedAt, it.listenedMs) }, zone)
+            }
+            io.github.lnrdo.mytidal.core.RewindSource.TIDAL ->
+                if (!app.tidal.signedIn || ui.value.settings.offline) null
+                else runCatching { io.github.lnrdo.mytidal.core.RewindBuilder.fromSaves(year, app.tidal.savedTracksWithDates().map { it.track to it.savedAt }) }.getOrNull()
+        }
+    }
+
     /** A track that the avoid-repeats window excludes, with the time of its last play. */
     data class ExcludedTrack(val track: Track, val playedAt: Long)
 
@@ -763,7 +781,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!app.tidal.signedIn || ui.value.settings.offline) return@withContext StoryDetails()
         val credits = runCatching { app.tidal.credits("track", track.id) }.getOrDefault(emptyList())
         val date = track.albumId.takeIf { it.isNotBlank() }?.let { runCatching { app.tidal.albumReleaseDate(it) }.getOrNull() }
-        StoryDetails(date, credits)
+        // The quality tags say the best that TIDAL has for the song, which a track from an old cache may lack.
+        val tags = if (track.tags.isEmpty() && !track.isFile) runCatching { app.tidal.trackTags(track.id) }.getOrDefault(emptyList()) else emptyList()
+        StoryDetails(date, credits, tags)
     }
 
     /** When the queue ends, keeps playing music that resembles the last track, as TIDAL's own apps do. */

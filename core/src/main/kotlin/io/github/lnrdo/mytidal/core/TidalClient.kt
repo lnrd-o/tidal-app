@@ -259,6 +259,24 @@ class TidalClient(
     suspend fun albumReleaseDate(id: String): String? =
         request("albums/$id").optString("releaseDate").takeIf { it.isNotBlank() && it != "null" }
 
+    /** The quality tags of a song (HIRES_LOSSLESS, LOSSLESS and the like), which say the best that TIDAL has for it. */
+    suspend fun trackTags(id: String): List<String> = JsonCodec.tags(request("tracks/$id"))
+
+    /** A song that the listener saved and when (in milliseconds, or null when TIDAL does not say), for the year in review. */
+    class SavedTrack(val track: Track, val savedAt: Long?)
+
+    /** Every saved song with the day it was saved, the latest first. */
+    suspend fun savedTracksWithDates(): List<SavedTrack> = allPages { offset ->
+        val data = request("users/${userId()}/favorites/tracks", mapOf("limit" to "100", "offset" to "$offset", "order" to "DATE", "orderDirection" to "DESC"))
+        val array = data.optJSONArray("items") ?: return@allPages emptyList()
+        (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.let { entry ->
+                val day = entry.optString("created").take(10).takeIf { it.length == 10 }?.let { runCatching { java.time.LocalDate.parse(it).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull() }
+                SavedTrack(JsonCodec.track(entry.optJSONObject("item") ?: entry), day)
+            }
+        }
+    }
+
     suspend fun credits(kind: String, id: String): List<Credit> =
         CreditsParser.parse(request("${if (kind == "album") "albums" else "tracks"}/$id/credits"))
 

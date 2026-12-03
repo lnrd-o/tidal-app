@@ -420,6 +420,7 @@ fun SettingsScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit, onOp
             item { SettingRow(OpenTuneIcons.Folder, stringResource(R.string.settings_download_folder), io.github.lnrdo.mytidal.data.DownloadFiles.FOLDER) }
         }
         item { SectionTitle(stringResource(R.string.settings_listening)) }
+        item { SettingRow(OpenTuneIcons.AutoAwesome, stringResource(R.string.rewind_title, RewindEntry.year), stringResource(R.string.rewind_settings_text), { RewindEntry.open = true }, trailing = { Icon(OpenTuneIcons.ChevronRight, null) }) }
         item { SettingRow(OpenTuneIcons.LibraryMusic, stringResource(R.string.stats_title), onClick = { onOpenPage(SettingsPage.Statistics) }, trailing = { Icon(OpenTuneIcons.ChevronRight, null) }) }
         item { SectionTitle(stringResource(R.string.settings_data)) }
         item { SettingRow(OpenTuneIcons.SaveAlt, stringResource(R.string.settings_backup), stringResource(R.string.settings_backup_text), { backup.launch("opentune-backup.json") }) }

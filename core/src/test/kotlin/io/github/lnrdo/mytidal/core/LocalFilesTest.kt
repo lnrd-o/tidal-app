@@ -131,3 +131,60 @@ class SpectrumTest {
         assertTrue(quiet < loud)
     }
 }
+
+class MaxQualityTest {
+    @Test fun theBestTagWinsWhateverPlaysNow() {
+        assertEquals(MaxTier.MAX, MaxQuality.of(listOf("LOSSLESS", "HIRES_LOSSLESS", "DOLBY_ATMOS")))
+        assertEquals(MaxTier.HIFI, MaxQuality.of(listOf("LOSSLESS")))
+        assertEquals(MaxTier.LOSSY, MaxQuality.of(listOf("DOLBY_ATMOS")))
+        assertEquals(MaxTier.UNKNOWN, MaxQuality.of(emptyList()))
+    }
+
+    @Test fun anUnknownTierGivesWayToAKnownOne() {
+        assertEquals(MaxTier.HIFI, MaxQuality.best(MaxTier.UNKNOWN, MaxTier.HIFI))
+        assertEquals(MaxTier.MAX, MaxQuality.best(MaxTier.MAX, MaxTier.LOSSY))
+    }
+}
+
+class RewindTest {
+    private val zone = java.time.ZoneOffset.UTC
+    private fun at(month: Int, day: Int, hour: Int) = java.time.LocalDateTime.of(2026, month, day, hour, 0).toInstant(zone).toEpochMilli()
+    private fun song(id: String, artist: String, vararg tags: String) = Track(id = id, title = "Song $id", artist = artist, artistId = "a-$artist", tags = tags.toList(), durationMs = 200_000)
+
+    @Test fun countsTheYearAndRanksArtistsAndSongs() {
+        val plays = listOf(
+            RewindPlay(song("1", "Mina", "HIRES_LOSSLESS"), at(3, 1, 23), 180_000), RewindPlay(song("1", "Mina", "HIRES_LOSSLESS"), at(3, 2, 23), 180_000),
+            RewindPlay(song("2", "Mina, Other", "LOSSLESS"), at(3, 3, 22), 120_000), RewindPlay(song("3", "Zed", "DOLBY_ATMOS"), at(4, 1, 8), 60_000),
+            RewindPlay(song("4", "Old", "LOSSLESS"), java.time.LocalDateTime.of(2025, 12, 31, 12, 0).toInstant(zone).toEpochMilli(), 60_000),
+        )
+        val rewind = RewindBuilder.fromPlays(2026, plays, zone)
+        assertEquals(4, rewind.plays)
+        assertEquals(9L, rewind.minutes)
+        assertEquals("Mina", rewind.artists.first().name)
+        assertEquals(3, rewind.artists.first().plays)
+        assertEquals("1", rewind.songs.first().track.id)
+        assertEquals(3, rewind.longestStreak)
+        assertEquals(2, rewind.max); assertEquals(1, rewind.hifi); assertEquals(1, rewind.lossy)
+        assertEquals(RewindPersona.NIGHT_OWL, rewind.persona)
+        assertEquals(2, rewind.peakMonth)
+    }
+
+    @Test fun aYearWithNothingIsEmpty() {
+        assertTrue(RewindBuilder.fromPlays(2026, emptyList(), zone).isEmpty)
+        assertEquals(RewindPersona.NONE, RewindBuilder.fromPlays(2026, emptyList(), zone).persona)
+    }
+
+    @Test fun theTidalSideCountsSavesOfTheYearOnly() {
+        val saves = listOf(song("1", "Mina") to at(5, 5, 0), song("2", "Mina") to at(5, 9, 0), song("3", "Zed") to at(6, 1, 0), song("4", "Zed") to java.time.LocalDateTime.of(2024, 1, 1, 0, 0).toInstant(zone).toEpochMilli(), song("5", "Zed") to null)
+        val rewind = RewindBuilder.fromSaves(2026, saves)
+        assertEquals(3, rewind.plays)
+        assertEquals("Mina", rewind.artists.first().name)
+        assertEquals(4, rewind.peakMonth)
+        assertEquals(RewindSource.TIDAL, rewind.source)
+    }
+
+    @Test fun theLongestStreakIsTheLongestRunOfDays() {
+        val days = listOf(1, 2, 3, 7, 8).map { java.time.LocalDate.of(2026, 1, it) }
+        assertEquals(3, RewindBuilder.longestStreak(days))
+    }
+}

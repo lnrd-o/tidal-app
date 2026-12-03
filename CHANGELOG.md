@@ -4,6 +4,13 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.1.5] - 2026-12-02
+
+### Added
+
+- Rewind 2026 (Settings, and a card on the home screen from November): your year in music as eight cards to share, with your top artist, songs, minutes, the hours you listen at and how much of it was lossless. Two views: MyTidal (what you played in the app) and TIDAL (the songs you saved on your account, because TIDAL does not tell apps what was played).
+- Share to story: seven new layouts (Vinyl, Polaroid, Receipt, Max sheet, Type, Player and Ripple). Every card now tells the best quality that TIDAL has for the song, not the one that plays now: Max in gold and HiFi in cyan, also when the song is heard in AAC.
+
 ## [1.1.4] - 2026-12-02
 
 ### Added

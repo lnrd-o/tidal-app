@@ -5,7 +5,7 @@
   "track": "In the Air Tonight (2015 Remaster), Phil Collins",
   "input_quality": "FLAC 16-bit 44.1 kHz",
   "input_sha256": "ea49aaba300d9d94f7d47aa5bad5ddd77178ff1510b4d565ac706722e48bf6ca",
-  "app_version": "1.1.3",
+  "app_version": "1.1.4",
   "variants": ["spleeter", "openunmix", "both", "cpu", "hybrid", "int8"],
   "reference": "cpu",
   "reference_label": "s24",

@@ -741,6 +741,14 @@
     <string name="crash_text">This report has the app version, the model of the phone, its Android version and what went wrong. It has nothing else. Share it so that the fault can be found.</string>
     <string name="crash_share">Share the report</string>
     <string name="car_tab_library">Library</string>
+    <string name="car_shuffle">Shuffle</string>
+    <string name="car_flow">D\'JAI Smart Flow</string>
+    <string name="car_flow_text">Songs picked for you, one after another</string>
+    <string name="car_stems">Songs with stems</string>
+    <string name="car_djai_mixing">D\'JAI is mixing</string>
+    <string name="car_radio">Similar songs</string>
+    <string name="car_group_local">On this phone</string>
+    <string name="car_group_tidal">From TIDAL</string>
     <string name="car_djai_on">D\'JAI is on</string>
     <string name="car_djai_off">D\'JAI is off</string>
     <string name="track_analyze">Analyze for D\'JAI</string>

@@ -52,8 +52,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+
+/** How many songs the radio button queues. */
+private const val RADIO_SONGS = 50
 
 /** Custom commands that the app sends to the playback service. */
 object PlaybackCommands {
@@ -68,6 +73,7 @@ object PlaybackCommands {
     val Shuffle = SessionCommand("opentune.shuffle", Bundle.EMPTY)
     val Repeat = SessionCommand("opentune.repeat", Bundle.EMPTY)
     val Djai = SessionCommand("opentune.djai", Bundle.EMPTY)
+    val Radio = SessionCommand("opentune.radio", Bundle.EMPTY)
     const val ARG_MINUTES = "minutes"
     const val ARG_END_OF_TRACK = "endOfTrack"
     const val EXTRA_ENDS_AT = "sleepEndsAt"
@@ -86,6 +92,9 @@ class PlaybackService : MediaLibraryService() {
     private var bitPerfectDevice: AudioDeviceInfo? = null
     /** The queue as it was before shuffle turned on, so that turning it off puts the tracks back in order. */
     private var orderBeforeShuffle: List<MediaItem> = emptyList()
+
+    /** The folder that each browsing controller (a car) opened last: a song chosen there brings the rest of that folder along as the queue. */
+    private val browsed = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val audioManager by lazy { getSystemService(AudioManager::class.java) }
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) { applyBitPerfect(); applySpatial() }
@@ -370,7 +379,7 @@ class PlaybackService : MediaLibraryService() {
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
                 if (controller.packageName != packageName && !controller.isTrusted) return MediaSession.ConnectionResult.reject()
                 val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(PlaybackCommands.SleepTimer)
-                    .add(PlaybackCommands.Favorite).add(PlaybackCommands.Shuffle).add(PlaybackCommands.Repeat).add(PlaybackCommands.Djai).build()
+                    .add(PlaybackCommands.Favorite).add(PlaybackCommands.Shuffle).add(PlaybackCommands.Repeat).add(PlaybackCommands.Djai).add(PlaybackCommands.Radio).build()
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
             }
 
@@ -383,6 +392,7 @@ class PlaybackService : MediaLibraryService() {
                         Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF
                     }
                     PlaybackCommands.Djai.customAction -> app.settings.update { it.copy(djai = !it.djai) }
+                    PlaybackCommands.Radio.customAction -> startRadio()
                     else -> return Futures.immediateFuture(SessionResult(androidx.media3.session.SessionError.ERROR_NOT_SUPPORTED))
                 }
                 updateButtons()
@@ -398,6 +408,7 @@ class PlaybackService : MediaLibraryService() {
             override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?):
                 ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
                 val result = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+                browsed[browser.packageName] = parentId
                 scope.launch {
                     val items = runCatching { withContext(Dispatchers.IO) { tree.children(parentId) } }.getOrDefault(emptyList())
                     val from = (page * pageSize).coerceAtMost(items.size)
@@ -422,6 +433,34 @@ class PlaybackService : MediaLibraryService() {
                 return result
             }
 
+            override fun onSetMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long):
+                ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                val only = mediaItems.singleOrNull()
+                val parent = browsed[controller.packageName]
+                if (only == null || parent == null || controller.packageName == packageName || !tree.isTrackId(only.mediaId))
+                    return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+                // A song chosen in a list that a car shows brings the rest of the list with it, as the queue, and starts at that song.
+                val result = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+                scope.launch {
+                    val siblings = runCatching { withContext(Dispatchers.IO) { tree.children(parent) } }.getOrDefault(emptyList()).filter { tree.isTrackId(it.mediaId) }
+                    val at = siblings.indexOfFirst { it.mediaId == only.mediaId }
+                    result.set(if (at >= 0 && siblings.size > 1) MediaSession.MediaItemsWithStartPosition(siblings, at, startPositionMs)
+                        else MediaSession.MediaItemsWithStartPosition(listOf(tree.resolve(only)), 0, startPositionMs))
+                }
+                return result
+            }
+
+            /** A car that starts, or a headset that is pressed, finds the last song again: playback goes on from the songs played last. */
+            override fun onPlaybackResumption(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, isForPlayback: Boolean): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                val result = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+                scope.launch {
+                    val recent = withContext(Dispatchers.IO) { runCatching { app.library.recent() }.getOrDefault(emptyList()) }
+                    if (recent.isEmpty()) result.setException(UnsupportedOperationException("nothing was played yet"))
+                    else result.set(MediaSession.MediaItemsWithStartPosition(recent.map(app.sources::unresolved), 0, 0))
+                }
+                return result
+            }
+
             override fun onAddMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
                 val result = SettableFuture.create<MutableList<MediaItem>>()
                 scope.launch {
@@ -430,16 +469,19 @@ class PlaybackService : MediaLibraryService() {
                             val query = item.requestMetadata.searchQuery
                             // A spoken request such as "play Nujabes" arrives as a search query.
                             if (query != null && item.mediaId.isBlank() || query != null && item.localConfiguration == null && tree.item(item.mediaId) == null) runCatching { tree.search(query) }.getOrDefault(emptyList())
+                            else if (tree.isSpecial(item.mediaId)) runCatching { tree.expand(item.mediaId) }.getOrDefault(emptyList())
                             else listOf(tree.resolve(item))
                         }
                     }
-                    val shuffle = mediaItems.firstOrNull()?.requestMetadata?.extras?.getBoolean(PlaybackCommands.ARG_SHUFFLE_QUEUE) == true
+                    val shuffle = mediaItems.firstOrNull()?.requestMetadata?.extras?.getBoolean(PlaybackCommands.ARG_SHUFFLE_QUEUE) == true || mediaItems.any { it.mediaId.startsWith(BrowseTree.SHUFFLE) }
                     result.set((if (shuffle) shuffleNewQueue(expanded) else expanded).toMutableList())
                 }
                 return result
             }
         }).setSessionActivity(activity).build()
         updateButtons()
+        // The D'JAI button tells while a mix runs.
+        scope.launch { DjMix.ui.map { it.phase == io.github.lnrdo.mytidal.playback.dj.DjPhase.MIXING }.distinctUntilChanged().collect { updateButtons() } }
     }
 
     /**
@@ -451,6 +493,7 @@ class PlaybackService : MediaLibraryService() {
         val id = player.currentMediaItem?.mediaId
         val saved = id != null && runCatching { app.library.isFavorite(id) }.getOrDefault(false)
         val djai = app.settings.state.value.djai
+        val mixing = djai && DjMix.ui.value.phase == io.github.lnrdo.mytidal.playback.dj.DjPhase.MIXING
         val buttons = listOf(
             CommandButton.Builder(if (saved) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
                 .setDisplayName(getString(if (saved) R.string.track_unsave else R.string.track_save)).setSessionCommand(PlaybackCommands.Favorite)
@@ -460,9 +503,23 @@ class PlaybackService : MediaLibraryService() {
             CommandButton.Builder(when (player.repeatMode) { Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE; Player.REPEAT_MODE_ALL -> CommandButton.ICON_REPEAT_ALL; else -> CommandButton.ICON_REPEAT_OFF })
                 .setDisplayName(getString(R.string.player_repeat_all)).setSessionCommand(PlaybackCommands.Repeat).setSlots(CommandButton.SLOT_OVERFLOW).build(),
             CommandButton.Builder(CommandButton.ICON_UNDEFINED).setCustomIconResId(R.drawable.ic_car_spectrum)
-                .setDisplayName(getString(if (djai) R.string.car_djai_on else R.string.car_djai_off)).setSessionCommand(PlaybackCommands.Djai).setSlots(CommandButton.SLOT_OVERFLOW).build(),
+                .setDisplayName(getString(if (mixing) R.string.car_djai_mixing else if (djai) R.string.car_djai_on else R.string.car_djai_off)).setSessionCommand(PlaybackCommands.Djai).setSlots(CommandButton.SLOT_OVERFLOW).build(),
+            CommandButton.Builder(CommandButton.ICON_RADIO).setDisplayName(getString(R.string.car_radio)).setSessionCommand(PlaybackCommands.Radio).setSlots(CommandButton.SLOT_OVERFLOW).build(),
         )
         current.setMediaButtonPreferences(buttons)
+    }
+
+    /** Replaces what is queued after the song that plays by songs that resemble it: TIDAL's radio of the song. */
+    private fun startRadio() {
+        val item = player.currentMediaItem ?: return
+        if (!app.tidal.signedIn || app.settings.state.value.offline) return
+        val track = trackOf(item) ?: return
+        scope.launch {
+            val radio = withContext(Dispatchers.IO) { runCatching { app.tidal.trackRadio(track.id) }.getOrDefault(emptyList()) }.filterNot { it.id == track.id }.take(RADIO_SONGS)
+            if (radio.isEmpty() || player.currentMediaItem?.mediaId != item.mediaId) return@launch
+            withContext(Dispatchers.IO) { app.library.saveAll(radio) }
+            player.replaceMediaItems(player.currentMediaItemIndex + 1, player.mediaItemCount, radio.map(app.sources::unresolved))
+        }
     }
 
     /** Saves the song that plays, or takes it out of the saved songs. The app sends the change to TIDAL when it next can. */

@@ -125,8 +125,13 @@ class AudioSources(private val app: OpenTuneApp) {
 
     private fun metadata(track: Track): MediaItem.Builder = MediaItem.Builder().setMediaId(track.id).setMediaMetadata(
         MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album)
-            .setArtworkUri(track.artwork?.let(Uri::parse)).setIsBrowsable(false).setIsPlayable(true)
-            .setExtras(android.os.Bundle().apply { putString("track", io.github.lnrdo.mytidal.core.JsonCodec.encodeTrack(track).toString()) }).build())
+            .setArtworkUri(track.artwork?.let(Uri::parse)).setIsBrowsable(false).setIsPlayable(true).setDurationMs(track.durationMs.takeIf { it > 0 })
+            .setExtras(android.os.Bundle().apply {
+                putString("track", io.github.lnrdo.mytidal.core.JsonCodec.encodeTrack(track).toString())
+                // The marks that a car draws on a song: kept on the device (2 is "downloaded") and explicit.
+                if (track.onDevice) putInt("android.media.extra.DOWNLOAD_STATUS", 2)
+                if (track.explicit) putInt("android.media.extra.IS_EXPLICIT", 1)
+            }).build())
 
     fun manifestUri(stream: StreamInfo): String = "data:application/dash+xml;base64," + Base64.getEncoder().encodeToString(
         requireNotNull(stream.dashManifest).toByteArray(Charsets.UTF_8))

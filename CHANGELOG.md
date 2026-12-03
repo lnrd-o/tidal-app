@@ -4,6 +4,14 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-12-02
+
+### Added
+
+- Android Auto and other cars: a Shuffle entry at the top of every list of songs (saved, downloads, playlists, albums, artists, songs with stems), D'JAI Smart Flow at the top of Recent, followed Artists and Songs with stems in the Library, and searches that group songs, albums, artists and playlists under their titles.
+- A song chosen in the car now queues the rest of its list and starts there, and playback resumes with the songs played last when the car starts.
+- Songs show their length and a mark when they are kept on the device or are explicit; a Similar songs button and a D'JAI button that says when it is mixing.
+
 ## [1.1.3] - 2026-11-30
 
 ### Added

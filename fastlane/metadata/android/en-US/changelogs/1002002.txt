@@ -1,0 +1,1 @@
+- Stems: the models are no longer something to find and install by hand. The Stems sheet offers to download Spleeter, Open-Unmix or SCNet (with the size of each) from this project's models-1 release, resumes a cut download, and keeps a file only when its size and SHA-256 are the ones that the app expects. Installing a file of your own still works.

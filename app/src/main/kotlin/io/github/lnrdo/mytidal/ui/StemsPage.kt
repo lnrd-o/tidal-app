@@ -42,8 +42,9 @@ fun StemsPage(state: AppState, vm: MainViewModel) {
     // A song that finishes separating appears in the list.
     LaunchedEffect(version, progress.values.count { it.phase == io.github.lnrdo.mytidal.stems.StemProgress.Phase.DONE }) { songs = withContext(Dispatchers.IO) { store.list() } }
     var open by remember { mutableStateOf<Track?>(null) }
-    val installed = remember { StemModel.entries.filter { it.installed(context) && it.fits(context) } }
-    val best = remember { StemModel.best(context) }
+    val fetched by vm.app.stemModels.finished.collectAsState()
+    val installed = remember(fetched) { StemModel.entries.filter { it.installed(context) && it.fits(context) } }
+    val best = remember(fetched) { StemModel.best(context) }
     val settings = state.settings
     val list = songs
 

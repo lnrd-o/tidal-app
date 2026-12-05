@@ -1,0 +1,53 @@
+{
+ "base": "https://github.com/lnrd-o/tidal-app/releases/download/models-1/",
+ "models": {
+  "spleeter": [
+   {
+    "path": "spleeter_4stems.onnx",
+    "asset": "spleeter_4stems.onnx",
+    "size": 157228269,
+    "sha256": "c3934105ef324e5f2e5ff2c13ed71dc21b9f50bec9af0a690ef2ee5fa8d32c2e"
+   }
+  ],
+  "openunmix": [
+   {
+    "path": "umxhq_4stems.onnx",
+    "asset": "umxhq_4stems.onnx",
+    "size": 142491416,
+    "sha256": "4c295409a0fb1690b06032704d3210eac05e21c875e557f7b369a3ef108020f9"
+   }
+  ],
+  "scnet": [
+   {
+    "path": "scnet_4stems.onnx",
+    "asset": "scnet_4stems.onnx",
+    "size": 44519059,
+    "sha256": "cd05ba1ea0dfcf3e61748592ab396f602c3d9693bc26b9b79c0e632ffd7dca89"
+   },
+   {
+    "path": "scnet_two/scnet_front.onnx",
+    "asset": "scnet_front.onnx",
+    "size": 39862406,
+    "sha256": "af58b23d400098921b98019d6630c62eb162397bd7032ea7dc1c70867163997f"
+   },
+   {
+    "path": "scnet_two/scnet_decoder.onnx",
+    "asset": "scnet_decoder.onnx",
+    "size": 5551848,
+    "sha256": "e4f257495e9004712ee050f0871a34e2146ec3495f890b51133fbbf4359bfeff"
+   },
+   {
+    "path": "scnet_two/scnet_front_int8.onnx",
+    "asset": "scnet_front_int8.onnx",
+    "size": 16416719,
+    "sha256": "d0ae1d52868474f0b31c144887aefc0f3f8ae541dfbe682ae1a6af4d04f63cb5"
+   },
+   {
+    "path": "scnet_two/manifest.json",
+    "asset": "scnet_manifest.json",
+    "size": 486,
+    "sha256": "44f2c8f4a6d72f22c2550bc91ffbeb3fd3a91c1fb1dea19e2624241a3c8e0edd"
+   }
+  ]
+ }
+}

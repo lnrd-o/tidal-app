@@ -327,7 +327,11 @@
     <string name="stems_model_umx">Open-Unmix (CPU)</string>
     <string name="stems_spleeter_text">Fast: a few seconds on a phone with an NPU. Cuts the highs above 11 kHz out of the single stems, and sometimes puts all the low end into the drums.</string>
     <string name="stems_umx_text">Slower, on the CPU, and often better at the bass.</string>
-    <string name="stems_no_model">The models of the stems are not on this device. Choose the file of a model to install it.</string>
+    <string name="stems_no_model">The models of the stems are not on this device. Download one (it stays on the device), or choose the file of a model that you have.</string>
+    <string name="stems_download">Download %1$s · %2$s</string>
+    <string name="stems_downloading">Downloading the model… %1$d%%</string>
+    <string name="stems_download_failed">The model could not be downloaded: %1$s</string>
+    <string name="stems_choose_file">Or choose the file of a model:</string>
     <string name="stems_install">Install %1$s…</string>
     <string name="stems_waiting">Waiting for the song before it…</string>
     <string name="stems_reading">Reading the song…</string>

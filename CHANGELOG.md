@@ -4,6 +4,12 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-05
+
+### Added
+
+- Stems: the models are no longer something to find and install by hand. The Stems sheet offers to download Spleeter, Open-Unmix or SCNet (with the size of each) from this project's `models-1` release, resumes a cut download, and keeps a file only when its size and SHA-256 are the ones that the app expects. Installing a file of your own still works.
+
 ## [1.2.1] - 2026-12-03
 
 ### Changed

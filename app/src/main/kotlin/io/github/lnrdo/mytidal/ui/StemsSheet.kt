@@ -30,6 +30,7 @@ import io.github.lnrdo.mytidal.R
 import io.github.lnrdo.mytidal.core.Track
 import io.github.lnrdo.mytidal.core.formatDuration
 import io.github.lnrdo.mytidal.core.stems.Stem
+import io.github.lnrdo.mytidal.stems.StemDownloader
 import io.github.lnrdo.mytidal.stems.StemModel
 import io.github.lnrdo.mytidal.stems.StemSwitch
 import io.github.lnrdo.mytidal.stems.StemProgress
@@ -57,7 +58,10 @@ fun StemsSheet(track: Track, state: AppState, vm: MainViewModel, onClose: () -> 
     var version by remember { mutableIntStateOf(0) }
     val ready = remember(job, version) { manager.store.has(track.id) }
     // One model, chosen for the device: the best that is installed and that it runs well.
-    val model = remember(version, state.settings.stemsModel) { StemModel.chosen(context, state.settings.stemsModel) }
+    val downloader = vm.app.stemModels
+    val download by downloader.state.collectAsStateWithLifecycle()
+    val fetched by downloader.finished.collectAsStateWithLifecycle()
+    val model = remember(version, fetched, state.settings.stemsModel) { StemModel.chosen(context, state.settings.stemsModel) }
     val auto = state.settings.stemsModel == "auto" || model?.id != state.settings.stemsModel
     var importing by remember { mutableStateOf(StemModel.SPLEETER) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -80,7 +84,20 @@ fun StemsSheet(track: Track, state: AppState, vm: MainViewModel, onClose: () -> 
             when {
                 model == null -> {
                     Text(stringResource(R.string.stems_no_model), style = MaterialTheme.typography.bodyMedium)
-                    for (m in StemModel.entries) OutlinedButton({ importing = m; picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.stems_install, modelName(m))) }
+                    val fetching = download as? StemDownloader.State.Downloading
+                    if (fetching != null) {
+                        Text(stringResource(R.string.stems_downloading, (fetching.done * 100 / fetching.total.coerceAtLeast(1)).toInt()), style = MaterialTheme.typography.bodyMedium)
+                        LinearProgressIndicator(progress = { fetching.done.toFloat() / fetching.total.coerceAtLeast(1) }, Modifier.fillMaxWidth())
+                        TextButton({ downloader.cancel() }) { Text(stringResource(R.string.action_cancel)) }
+                    } else {
+                        (download as? StemDownloader.State.Failed)?.let { Text(stringResource(R.string.stems_download_failed, it.detail), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                        for (m in listOf(StemModel.SPLEETER, StemModel.OPEN_UNMIX, StemModel.SCNET).filter { it.fits(context) }) {
+                            val megabytes = downloader.size(m) / 1_000_000
+                            Button({ downloader.reset(); downloader.start(m) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.stems_download, modelName(m), "$megabytes MB")) }
+                        }
+                        Text(stringResource(R.string.stems_choose_file), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        for (m in StemModel.entries) OutlinedButton({ importing = m; picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.stems_install, modelName(m))) }
+                    }
                 }
                 job != null && job.phase != StemProgress.Phase.DONE && job.phase != StemProgress.Phase.FAILED -> Working(job) { manager.cancel(track.id) }
                 job?.phase == StemProgress.Phase.FAILED && !ready -> {

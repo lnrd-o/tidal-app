@@ -1,6 +1,7 @@
 package io.github.lnrdo.mytidal.ui
 
 import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -26,6 +27,7 @@ fun SetupScreen(onContinue: () -> Unit) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
+    val background = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
     val entries = buildList {
         if (Permissions.notificationsApply()) add(Entry(Manifest.permission.POST_NOTIFICATIONS, R.string.setup_notifications, R.string.setup_notifications_text, OpenTuneIcons.Notifications))
         if (Permissions.storageApplies()) add(Entry(Manifest.permission.WRITE_EXTERNAL_STORAGE, R.string.setup_storage, R.string.setup_storage_text, OpenTuneIcons.Folder))
@@ -40,6 +42,13 @@ fun SetupScreen(onContinue: () -> Unit) {
                 SettingRow(entry.icon, stringResource(entry.title), stringResource(entry.text), trailing = {
                     if (allowed) Row(verticalAlignment = Alignment.CenterVertically) { Icon(OpenTuneIcons.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.setup_allowed), color = MaterialTheme.colorScheme.primary) }
                     else TextButton(onClick = { launcher.launch(entry.permission) }, modifier = Modifier.testTag("setup-allow")) { Text(stringResource(R.string.setup_allow)) }
+                })
+            }
+            if (Build.VERSION.SDK_INT >= 23) {
+                val free = remember(refresh) { Permissions.unrestricted(context) }
+                SettingRow(OpenTuneIcons.Device, stringResource(R.string.setup_background), stringResource(R.string.setup_background_text), trailing = {
+                    if (free) Row(verticalAlignment = Alignment.CenterVertically) { Icon(OpenTuneIcons.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.setup_allowed), color = MaterialTheme.colorScheme.primary) }
+                    else TextButton(onClick = { background.launch(Permissions.unrestrictedRequest(context)) }) { Text(stringResource(R.string.setup_allow)) }
                 })
             }
             Spacer(Modifier.weight(1f))

@@ -11,7 +11,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -52,6 +56,20 @@ fun LookPage(state: AppState, vm: MainViewModel, onEffects: () -> Unit = {}) {
         }
         for (fps in listOf(120, 90, 60, 30).filter { it < most }) item(key = "fps-$fps") {
             ChoiceRow(stringResource(R.string.look_fps, fps), stringResource(R.string.look_fps_text), settings.animationFps == fps) { vm.settings { it.copy(animationFps = fps) } }
+        }
+        item { SectionTitle(stringResource(R.string.look_section_car)) }
+        item(key = "car-background") {
+            var refresh by remember { mutableIntStateOf(0) }
+            val context = LocalContext.current
+            val background = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
+            val free = remember(refresh) { Permissions.unrestricted(context) }
+            SettingRow(OpenTuneIcons.Device, stringResource(R.string.setup_background), stringResource(R.string.setup_background_text), trailing = {
+                if (free) Text(stringResource(R.string.setup_allowed), color = MaterialTheme.colorScheme.primary)
+                else TextButton(onClick = { background.launch(Permissions.unrestrictedRequest(context)) }) { Text(stringResource(R.string.setup_allow)) }
+            })
+        }
+        for ((mode, names) in listOf(2 to (R.string.look_car_both to R.string.look_car_both_text), 1 to (R.string.look_car_lyrics to R.string.look_car_lyrics_text), 0 to (R.string.look_car_cover to R.string.look_car_cover_text))) item(key = "car-$mode") {
+            ChoiceRow(stringResource(names.first), stringResource(names.second), settings.carDisplay == mode) { vm.settings { it.copy(carDisplay = mode) } }
         }
     }
 }

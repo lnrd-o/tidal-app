@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
  * is resumed, and a file that is not whole or is not the one that the list names is never kept. It runs in the app, not in the sheet, so closing the sheet does not
  * stop it.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class StemDownloader(private val app: OpenTuneApp) {
     class Entry(val path: String, val asset: String, val size: Long, val sha256: String)
 

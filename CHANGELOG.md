@@ -4,6 +4,17 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-05
+
+### Added
+
+- Car screen: while a car is connected, the cover that it shows carries the line of the lyrics that sings now between the lines around it, and the spectrum as bars below, redrawn a few times a second. Look has three choices: lyrics and spectrum, lyrics only (it changes only with each line), or the cover as it is. The phone's notification shows the same picture while the car is connected.
+- Run in the background: Look and the first page ask Android to leave the app out of its battery limits, so that a car, or the phone while it is locked, can start and change songs. Without it Android 12 and later may refuse to start the music while the app is closed.
+
+### Changed
+
+- The apps of a car (Android Auto, and the media apps of cars that run Android) may connect to the player even where Android does not call them trusted.
+
 ## [1.2.2] - 2026-12-05
 
 ### Added

@@ -1160,6 +1160,15 @@
     <string name="look_title">Appearance</string>
     <string name="look_section_player">Player</string>
     <string name="look_section_fps">Animation frame rate</string>
+    <string name="setup_background">Run in the background</string>
+    <string name="setup_background_text">Lets a car, or the phone while it is locked, start and change songs. Without it Android may refuse to start the music while the app is closed.</string>
+    <string name="look_section_car">Car screen</string>
+    <string name="look_car_both">Lyrics and spectrum</string>
+    <string name="look_car_both_text">A car cannot draw the app, but it draws the cover: the app draws the lyrics and the bars on it, a few times a second, while a car is connected.</string>
+    <string name="look_car_lyrics">Lyrics only</string>
+    <string name="look_car_lyrics_text">The line that sings now on the cover; it changes with each line, so it asks the least of the phone.</string>
+    <string name="look_car_cover">The cover only</string>
+    <string name="look_car_cover_text">As the album has it.</string>
     <string name="look_fps_max">Screen maximum (%1$d fps)</string>
     <string name="look_fps_max_text">The smoothest this screen can show.</string>
     <string name="look_fps">%1$d fps</string>

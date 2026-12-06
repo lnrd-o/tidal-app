@@ -87,6 +87,7 @@ class PlaybackService : MediaLibraryService() {
     private val tree by lazy { BrowseTree(app) }
     private lateinit var app: OpenTuneApp
     private lateinit var player: ExoPlayer
+    private val carDisplay by lazy { CarDisplay(app, scope, { player }, djHost::lyricsOf) }
     private var sleepJob: Job? = null
     private var sleepAtTrackEnd = false
     private var bitPerfectDevice: AudioDeviceInfo? = null
@@ -377,11 +378,16 @@ class PlaybackService : MediaLibraryService() {
         val activity = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaLibrarySession.Builder(this, player, object : MediaLibrarySession.Callback {
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-                if (controller.packageName != packageName && !controller.isTrusted) return MediaSession.ConnectionResult.reject()
+                // A car's app is let in whether or not Android calls it trusted: it is what the listener drives with.
+                if (controller.packageName != packageName && !controller.isTrusted && !carDisplay.isCar(controller.packageName)) return MediaSession.ConnectionResult.reject()
                 val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(PlaybackCommands.SleepTimer)
                     .add(PlaybackCommands.Favorite).add(PlaybackCommands.Shuffle).add(PlaybackCommands.Repeat).add(PlaybackCommands.Djai).add(PlaybackCommands.Radio).build()
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
             }
+
+            override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) { carDisplay.connected(controller.packageName) }
+
+            override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) { carDisplay.disconnected(controller.packageName) }
 
             override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
                 when (customCommand.customAction) {
@@ -704,6 +710,7 @@ class PlaybackService : MediaLibraryService() {
         if (current == null || !current.playWhenReady || current.mediaItemCount == 0) stopSelf()
     }
     override fun onDestroy() {
+        runCatching { carDisplay.release() }
         finishListening()
         if (Build.VERSION.SDK_INT >= 23) audioManager.unregisterAudioDeviceCallback(deviceCallback)
         runCatching { connectivity.unregisterNetworkCallback(networkCallback) }

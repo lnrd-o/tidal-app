@@ -13,6 +13,13 @@ object Permissions {
     /** Android 9 and older ask for storage access to save a download in the music folder. Later versions need no permission. */
     fun storageApplies() = Build.VERSION.SDK_INT <= 28
 
+    /** Whether the system leaves the app out of its battery limits, which lets it start the playback from a car or with the phone locked. */
+    fun unrestricted(context: Context): Boolean = Build.VERSION.SDK_INT < 23 || context.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+
+    /** The system's own question: it asks the listener to let this app run in the background. */
+    @android.annotation.SuppressLint("BatteryLife")
+    fun unrestrictedRequest(context: Context) = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + context.packageName))
+
     fun granted(context: Context, permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     /** The permissions that apply and that the listener has not allowed. */

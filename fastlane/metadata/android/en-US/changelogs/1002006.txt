@@ -1,0 +1,1 @@
+- MyTidal Visual has two views and the controls of the music: the buttons of its strip go back, play or pause, and forward, and the last one changes between the controls (the cover, the song and how far it has played) and the visualizer (the lyric that sings now and the spectrum).

@@ -1174,11 +1174,11 @@
     <string name="setup_background_text">Lets a car, or the phone while it is locked, start and change songs. Without it Android may refuse to start the music while the app is closed.</string>
     <string name="car_visual_name">MyTidal Visual</string>
     <string name="car_visual_style">Style</string>
-    <string name="look_section_car">Car and notification screen</string>
+    <string name="look_section_car">Car screen (MyTidal Visual)</string>
     <string name="look_car_both">Lyrics and spectrum</string>
-    <string name="look_car_both_text">A car cannot draw the app, but it draws the cover: the app draws the lyrics and the bars on it, a few times a second, for a car and for the notification and the lock screen while the app is not in front.</string>
+    <string name="look_car_both_text">On the MyTidal Visual screen of the car: the cover, the lyrics and the bars of the spectrum, drawn by the app as a navigation app draws its map.</string>
     <string name="look_car_lyrics">Lyrics only</string>
-    <string name="look_car_lyrics_text">The line that sings now on the cover; it changes with each line, so it asks the least of the phone.</string>
+    <string name="look_car_lyrics_text">The cover and the line that sings now.</string>
     <string name="look_car_cover">The cover only</string>
     <string name="look_car_cover_text">As the album has it.</string>
     <string name="look_fps_max">Screen maximum (%1$d fps)</string>

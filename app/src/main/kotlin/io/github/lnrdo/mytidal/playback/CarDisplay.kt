@@ -64,6 +64,7 @@ class CarDisplay(
     @Volatile private var anchorPos = 0L
     @Volatile private var anchorAt = 0L
     @Volatile private var playingNow = false
+    @Volatile private var anchorDuration = 0L
     private val smooth = FloatArray(BARS)
 
     private fun active() = cars.isNotEmpty() || screenOn || surfaceUsers > 0
@@ -124,12 +125,12 @@ class CarDisplay(
             val mode = app.settings.state.value.carDisplay
             val p = player()
             val item = p.currentMediaItem
-            if (item != null) { anchorPos = p.currentPosition; anchorAt = SystemClock.elapsedRealtime(); playingNow = p.isPlaying }
+            if (item != null) { anchorPos = p.currentPosition; anchorAt = SystemClock.elapsedRealtime(); playingNow = p.isPlaying; anchorDuration = p.duration.coerceAtLeast(0L) }
             // What the screens that the app draws itself need: the song, its lyrics and its cover, loaded as soon as the song changes.
             if (surfaceUsers > 0 && item != null && loadedId != item.mediaId) load(item)
             // The picture for the cover (a car's media screen, the notification) is separate: it is off with no car and no screen, with the choice at "the cover only",
             // and, with no car, while the app itself is on the screen.
-            val picture = (cars.isNotEmpty() || screenOn) && mode > 0 && !broken && !(cars.isEmpty() && appInFront())
+            val picture = COVER_PICTURE && (cars.isNotEmpty() || screenOn) && mode > 0 && !broken && !(cars.isEmpty() && appInFront())
             if (!picture) { restore(); delay(if (surfaceUsers > 0) 250 else 1_000); continue }
             if (item == null || !p.isPlaying) { delay(500); continue }
             if (SystemClock.elapsedRealtime() - lastChange < 1_500 && p.playbackState == Player.STATE_BUFFERING) {
@@ -202,8 +203,44 @@ class CarDisplay(
         return out.toByteArray()
     }
 
+    /** What the buttons of the car's screen do, on the thread that the car calls them on (the main one). */
+    fun isPlaying(): Boolean = player().isPlaying
+    fun togglePlay() { val p = player(); if (p.isPlaying) p.pause() else p.play() }
+    fun next() { player().seekToNextMediaItem() }
+    fun previous() { player().seekToPreviousMediaItem() }
+
+    /** The view of the controls: the cover large, the song and how far it has played. The buttons are the car's own, in the strip of the screen. */
+    private fun paintControls(canvas: Canvas, w: Int, h: Int) {
+        val unit = minOf(w, h) / SIZE.toFloat()
+        val margin = MARGIN * unit * (if (w > h) 2f else 1f)
+        canvas.drawColor(Color.BLACK)
+        val art = cover
+        if (art != null && !art.isRecycled) {
+            val wanted = w.toFloat() / h
+            val have = art.width.toFloat() / art.height
+            val from = if (have > wanted) { val cut = (art.height * wanted).toInt(); android.graphics.Rect((art.width - cut) / 2, 0, (art.width + cut) / 2, art.height) }
+                else { val cut = (art.width / wanted).toInt(); android.graphics.Rect(0, (art.height - cut) / 2, art.width, (art.height + cut) / 2) }
+            canvas.drawBitmap(art, from, android.graphics.Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        canvas.drawColor(Color.argb(150, 0, 0, 0))
+        val name = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 40f * unit; typeface = Typeface.DEFAULT_BOLD }
+        val artist = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 255, 255, 255); textSize = 26f * unit }
+        val middle = h * 0.46f
+        canvas.drawText(android.text.TextUtils.ellipsize(heading.ifBlank { "MyTidal" }, name, w - 2 * margin, android.text.TextUtils.TruncateAt.END).toString(), margin, middle, name)
+        canvas.drawText(android.text.TextUtils.ellipsize(subheading, artist, w - 2 * margin, android.text.TextUtils.TruncateAt.END).toString(), margin, middle + 40f * unit, artist)
+        // How far the song has played.
+        val position = anchorPos + if (playingNow) SystemClock.elapsedRealtime() - anchorAt else 0L
+        val fraction = if (anchorDuration > 0) (position.toFloat() / anchorDuration).coerceIn(0f, 1f) else 0f
+        val y = h - 36f * unit
+        val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 255, 255, 255) }
+        val done = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        canvas.drawRect(margin, y, w - margin, y + 6f * unit, track)
+        canvas.drawRect(margin, y, margin + (w - 2 * margin) * fraction, y + 6f * unit, done)
+    }
+
     /** One frame of the screen that the app draws itself, on a canvas of any size, from the thread of the surface. The lyrics follow the clock of the song. */
-    fun drawFrame(canvas: Canvas, width: Int, height: Int) {
+    fun drawFrame(canvas: Canvas, width: Int, height: Int, visual: Boolean = true) {
+        if (!visual) { paintControls(canvas, width, height); return }
         val mode = app.settings.state.value.carDisplay
         val shown = if (mode >= 1) lines else null
         val position = anchorPos + if (playingNow) SystemClock.elapsedRealtime() - anchorAt else 0L
@@ -274,6 +311,13 @@ class CarDisplay(
     }
 
     companion object {
+        /**
+         * Whether the picture is also put on the cover of the song that plays, which a media screen and the notification show. It is off: replacing the item of the
+         * song that plays made the player prepare it again, and the song started over each time the app left the screen. The screen that the app draws itself
+         * (the navigation surface) does not touch the player and stays.
+         */
+        private const val COVER_PICTURE = false
+
         /** The display of the player that runs, for the screens that the app draws itself; null while the player is not running. */
         @Volatile var current: CarDisplay? = null
 

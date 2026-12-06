@@ -4,6 +4,16 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.2.6] - 2026-12-05
+
+### Added
+
+- MyTidal Visual has two views and the controls of the music: the buttons of its strip go back, play or pause, and forward, and the last one changes between the controls (the cover, the song and how far it has played) and the visualizer (the lyric that sings now and the spectrum).
+
+### Fixed
+
+- A song started over when the app left the screen: the picture that the app put on the cover for a car and for the notification made the player prepare the song again. The cover is no longer touched; the lyrics and the spectrum are drawn only on the MyTidal Visual screen of the car, which does not touch the player.
+
 ## [1.2.5] - 2026-12-05
 
 ### Added

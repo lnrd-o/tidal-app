@@ -4,6 +4,18 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.2.5] - 2026-12-05
+
+### Added
+
+- MyTidal Visual: a screen of the car that the app draws itself, as navigation apps such as Waze do with their map. It shows the cover, the song, the lyric that sings now between the lines around it, and the bars of the spectrum, redrawn about thirty times a second. It appears in the car as its own app, "MyTidal Visual", where the car (Android Auto, or a box such as ZLink) allows navigation apps; its Style button changes between the cover, the lyrics, and the lyrics with the spectrum. A media screen of a car cannot draw, which is why the cover has to carry the picture there.
+
+### Fixed
+
+- The app showed no icon in the cars' lists: the music service had an icon of its own that is drawn as a vector, which several hosts cannot. It has the app's icon now.
+- A host that Android does not call trusted (ZLink and the like) was refused, and the car showed the app as "open on the phone". Whoever asks to browse is let in.
+- The picture on the cover of a media screen now takes the place of the cover (the address of the plain cover is taken out while it is in), so that a host that prefers the address does not show the plain cover.
+
 ## [1.2.4] - 2026-12-05
 
 ### Added

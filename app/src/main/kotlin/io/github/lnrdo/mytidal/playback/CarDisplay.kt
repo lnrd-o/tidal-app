@@ -57,8 +57,24 @@ class CarDisplay(
     private var cover: Bitmap? = null
     private var watching = false
     private var screenOn = false
+    private var surfaceUsers = 0
+    private var surfaceWatching = false
+    private var heading = ""
+    private var subheading = ""
+    @Volatile private var anchorPos = 0L
+    @Volatile private var anchorAt = 0L
+    @Volatile private var playingNow = false
+    private val smooth = FloatArray(BARS)
 
-    private fun active() = cars.isNotEmpty() || screenOn
+    private fun active() = cars.isNotEmpty() || screenOn || surfaceUsers > 0
+
+    /** A screen of the car that the app draws itself (the navigation surface) starts or stops: while one is open, the song, its lyrics and the spectrum are kept ready for it. */
+    fun surface(on: Boolean) {
+        surfaceUsers = (surfaceUsers + if (on) 1 else -1).coerceAtLeast(0)
+        if (on && !surfaceWatching) { AudioSpectrum.watch(); surfaceWatching = true }
+        if (!on && surfaceUsers == 0 && surfaceWatching) { AudioSpectrum.release(); surfaceWatching = false }
+        if (surfaceUsers > 0) ensureRunning() else if (!active()) { stop(); restore() }
+    }
 
     /** The screen turns on or off: with it on, the notification and the lock screen show the picture too, whenever the app itself is not in front. */
     fun screen(on: Boolean) {
@@ -73,7 +89,7 @@ class CarDisplay(
     }
 
     /** A controller that is a car's app (Android Auto, or the media app of a car that runs Android). */
-    fun isCar(packageName: String) = packageName in CAR_APPS || CAR_PREFIXES.any { packageName.startsWith(it) }
+    fun isCar(packageName: String) = packageName in CAR_APPS || CAR_PREFIXES.any { packageName.startsWith(it) } || CAR_WORDS.any { packageName.contains(it, ignoreCase = true) }
 
     fun connected(packageName: String) { if (isCar(packageName)) { cars += packageName; ensureRunning() } }
 
@@ -81,10 +97,10 @@ class CarDisplay(
         if (cars.remove(packageName) && !active()) { stop(); restore() }
     }
 
-    fun release() { screenOn = false; stop(); restore() }
+    fun release() { screenOn = false; surfaceUsers = 0; if (surfaceWatching) { AudioSpectrum.release(); surfaceWatching = false }; stop(); restore() }
 
     private fun ensureRunning() {
-        if (job?.isActive == true || broken || app.settings.state.value.carDisplay <= 0) return
+        if (job?.isActive == true) return
         job = scope.launch { loop() }
     }
 
@@ -106,11 +122,15 @@ class CarDisplay(
     private suspend fun loop() {
         while (scope.isActive && active()) {
             val mode = app.settings.state.value.carDisplay
-            if (mode <= 0) { restore(); delay(2_000); continue }
-            // With no car, the picture is for the notification: nothing is drawn while the app itself is on the screen.
-            if (cars.isEmpty() && appInFront()) { delay(1_000); continue }
             val p = player()
             val item = p.currentMediaItem
+            if (item != null) { anchorPos = p.currentPosition; anchorAt = SystemClock.elapsedRealtime(); playingNow = p.isPlaying }
+            // What the screens that the app draws itself need: the song, its lyrics and its cover, loaded as soon as the song changes.
+            if (surfaceUsers > 0 && item != null && loadedId != item.mediaId) load(item)
+            // The picture for the cover (a car's media screen, the notification) is separate: it is off with no car and no screen, with the choice at "the cover only",
+            // and, with no car, while the app itself is on the screen.
+            val picture = (cars.isNotEmpty() || screenOn) && mode > 0 && !broken && !(cars.isEmpty() && appInFront())
+            if (!picture) { restore(); delay(if (surfaceUsers > 0) 250 else 1_000); continue }
             if (item == null || !p.isPlaying) { delay(500); continue }
             if (SystemClock.elapsedRealtime() - lastChange < 1_500 && p.playbackState == Player.STATE_BUFFERING) {
                 broken = true
@@ -129,12 +149,13 @@ class CarDisplay(
             val signature = if (bars) "" else "${item.mediaId}:$active"
             if (!bars && signature == lastSignature) { delay(400); continue }
             val levels = if (bars) readBars() else null
-            val picture = withContext(Dispatchers.Default) { draw(shown, active, levels) }
+            val frame = withContext(Dispatchers.Default) { draw(shown, active, levels) }
             val current = player()
             val now = current.currentMediaItem
             if (now?.mediaId == item.mediaId) {
                 val base = original?.takeIf { shownId == item.mediaId } ?: now
-                val updated = base.buildUpon().setMediaMetadata(base.mediaMetadata.buildUpon().setArtworkData(picture, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build()).build()
+                // The remote cover is taken out while the picture is in: a host that prefers the address would show the plain cover.
+                val updated = base.buildUpon().setMediaMetadata(base.mediaMetadata.buildUpon().setArtworkUri(null).setArtworkData(frame, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build()).build()
                 val at = current.currentMediaItemIndex
                 if (original == null || shownId != item.mediaId) { original = base; shownId = item.mediaId }
                 lastChange = SystemClock.elapsedRealtime(); lastSignature = signature
@@ -155,6 +176,7 @@ class CarDisplay(
         val id = item.mediaId
         val text = runCatching { lyricsOf(id) }.getOrNull()
         val art = withContext(Dispatchers.IO) { runCatching { fetchCover(item) }.getOrNull() }
+        heading = item.mediaMetadata.title?.toString().orEmpty(); subheading = item.mediaMetadata.artist?.toString().orEmpty()
         lines = text; cover = art; loadedId = id
     }
 
@@ -170,58 +192,97 @@ class CarDisplay(
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
+    /** The picture for the cover that a media screen shows: square, with the lyrics and the bars, as a JPEG. */
     private fun draw(lines: List<LyricLine>?, active: Int, bars: FloatArray?): ByteArray {
         val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.RGB_565)
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.BLACK)
-        val art = cover
-        if (art != null && !art.isRecycled) {
-            val side = minOf(art.width, art.height)
-            val from = android.graphics.Rect((art.width - side) / 2, (art.height - side) / 2, (art.width + side) / 2, (art.height + side) / 2)
-            canvas.drawBitmap(art, from, android.graphics.Rect(0, 0, SIZE, SIZE), Paint(Paint.FILTER_BITMAP_FLAG))
-        }
-        val dim = if (lines.isNullOrEmpty()) 90 else 170
-        canvas.drawColor(Color.argb(dim, 0, 0, 0))
-        if (!lines.isNullOrEmpty()) {
-            val width = SIZE - 2 * MARGIN
-            val bottom = if (bars != null) SIZE * 0.74f else SIZE * 0.92f
-            val middle = bottom / 2f
-            fun layout(text: String, size: Float, color: Int, bold: Boolean): StaticLayout {
-                val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; textSize = size; typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT }
-                return StaticLayout.Builder.obtain(text, 0, text.length, paint, width).setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(4).setEllipsize(android.text.TextUtils.TruncateAt.END).build()
-            }
-            val now = lines.getOrNull(active)?.text?.takeIf { it.isNotBlank() } ?: "♪"
-            val main = layout(now, 36f, Color.WHITE, true)
-            var top = middle - main.height / 2f
-            val before = lines.getOrNull(active - 1)?.text?.takeIf { it.isNotBlank() }
-            val after = lines.getOrNull(active + 1)?.text?.takeIf { it.isNotBlank() }
-            if (before != null) { val l = layout(before, 22f, Color.argb(130, 255, 255, 255), false); canvas.save(); canvas.translate(MARGIN.toFloat(), (top - l.height - 14f).coerceAtLeast(6f)); l.draw(canvas); canvas.restore() }
-            canvas.save(); canvas.translate(MARGIN.toFloat(), top); main.draw(canvas); canvas.restore()
-            top += main.height + 14f
-            if (after != null) { val l = layout(after, 22f, Color.argb(130, 255, 255, 255), false); canvas.save(); canvas.translate(MARGIN.toFloat(), top); l.draw(canvas); canvas.restore() }
-        }
-        if (bars != null) {
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(230, 255, 255, 255) }
-            val area = SIZE * 0.22f
-            val pitch = (SIZE - 2f * MARGIN / 2) / bars.size
-            val gap = pitch * .22f
-            for (i in bars.indices) {
-                val h = (bars[i].coerceIn(0f, 1f) * area).coerceAtLeast(3f)
-                val x = MARGIN / 2f + i * pitch
-                canvas.drawRect(x, SIZE - 14f - h, x + pitch - gap, SIZE - 14f, paint)
-            }
-        }
+        paint(Canvas(bitmap), SIZE, SIZE, lines, active, bars, cover, withTitle = false)
         val out = ByteArrayOutputStream(40_000)
         bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out)
         bitmap.recycle()
         return out.toByteArray()
     }
 
+    /** One frame of the screen that the app draws itself, on a canvas of any size, from the thread of the surface. The lyrics follow the clock of the song. */
+    fun drawFrame(canvas: Canvas, width: Int, height: Int) {
+        val mode = app.settings.state.value.carDisplay
+        val shown = if (mode >= 1) lines else null
+        val position = anchorPos + if (playingNow) SystemClock.elapsedRealtime() - anchorAt else 0L
+        val active = shown?.indexOfLast { it.timeMs <= position } ?: -1
+        var bars: FloatArray? = null
+        if (mode >= 2) {
+            val fresh = readBars()
+            for (i in smooth.indices) {
+                val target = fresh?.getOrNull(i) ?: 0f
+                smooth[i] = if (target > smooth[i]) smooth[i] + (target - smooth[i]) * .6f else (smooth[i] - .03f).coerceAtLeast(target)
+            }
+            bars = smooth
+        }
+        paint(canvas, width, height, shown, active, bars, cover, withTitle = true)
+    }
+
+    private fun paint(canvas: Canvas, w: Int, h: Int, lines: List<LyricLine>?, active: Int, bars: FloatArray?, art: Bitmap?, withTitle: Boolean) {
+        val unit = minOf(w, h) / SIZE.toFloat()
+        val margin = MARGIN * unit * (if (w > h) 2f else 1f)
+        canvas.drawColor(Color.BLACK)
+        if (art != null && !art.isRecycled) {
+            // The cover fills the canvas, cut at the edges where the shapes differ.
+            val wanted = w.toFloat() / h
+            val have = art.width.toFloat() / art.height
+            val from = if (have > wanted) { val cut = (art.height * wanted).toInt(); android.graphics.Rect((art.width - cut) / 2, 0, (art.width + cut) / 2, art.height) }
+                else { val cut = (art.width / wanted).toInt(); android.graphics.Rect(0, (art.height - cut) / 2, art.width, (art.height + cut) / 2) }
+            canvas.drawBitmap(art, from, android.graphics.Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        canvas.drawColor(Color.argb(if (lines.isNullOrEmpty()) 110 else 175, 0, 0, 0))
+        var top = 14f * unit
+        if (withTitle && heading.isNotBlank()) {
+            val name = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 26f * unit; typeface = Typeface.DEFAULT_BOLD }
+            val artist = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(170, 255, 255, 255); textSize = 18f * unit }
+            canvas.drawText(android.text.TextUtils.ellipsize(heading, name, w - 2 * margin, android.text.TextUtils.TruncateAt.END).toString(), margin, top + 26f * unit, name)
+            canvas.drawText(android.text.TextUtils.ellipsize(subheading, artist, w - 2 * margin, android.text.TextUtils.TruncateAt.END).toString(), margin, top + 52f * unit, artist)
+            top += 64f * unit
+        }
+        val barsArea = if (bars != null) h * 0.22f else 0f
+        if (!lines.isNullOrEmpty()) {
+            val width = (w - 2 * margin).toInt().coerceAtLeast(40)
+            val bottom = h - barsArea - 14f * unit
+            val middle = top + (bottom - top) / 2f
+            fun layout(text: String, size: Float, color: Int, bold: Boolean): StaticLayout {
+                val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; textSize = size * unit; typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT }
+                return StaticLayout.Builder.obtain(text, 0, text.length, paint, width).setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(4).setEllipsize(android.text.TextUtils.TruncateAt.END).build()
+            }
+            val now = lines.getOrNull(active)?.text?.takeIf { it.isNotBlank() } ?: "♪"
+            val main = layout(now, 36f, Color.WHITE, true)
+            var y = middle - main.height / 2f
+            val before = lines.getOrNull(active - 1)?.text?.takeIf { it.isNotBlank() }
+            val after = lines.getOrNull(active + 1)?.text?.takeIf { it.isNotBlank() }
+            if (before != null) { val l = layout(before, 22f, Color.argb(130, 255, 255, 255), false); canvas.save(); canvas.translate(margin, (y - l.height - 14f * unit).coerceAtLeast(top)); l.draw(canvas); canvas.restore() }
+            canvas.save(); canvas.translate(margin, y); main.draw(canvas); canvas.restore()
+            y += main.height + 14f * unit
+            if (after != null) { val l = layout(after, 22f, Color.argb(130, 255, 255, 255), false); canvas.save(); canvas.translate(margin, y); l.draw(canvas); canvas.restore() }
+        }
+        if (bars != null) {
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(230, 255, 255, 255) }
+            val pitch = (w - margin) / bars.size
+            val gap = pitch * .22f
+            val floor = h - 14f * unit
+            for (i in bars.indices) {
+                val bar = (bars[i].coerceIn(0f, 1f) * barsArea).coerceAtLeast(3f * unit)
+                val x = margin / 2f + i * pitch
+                canvas.drawRect(x, floor - bar, x + pitch - gap, floor, paint)
+            }
+        }
+    }
+
     companion object {
+        /** The display of the player that runs, for the screens that the app draws itself; null while the player is not running. */
+        @Volatile var current: CarDisplay? = null
+
         private const val SIZE = 480
         private const val MARGIN = 32
         private const val BARS = 28
         private val CAR_APPS = setOf("com.google.android.projection.gearhead", "com.google.android.gms", "com.google.android.apps.automotive.media", "com.google.android.carassistant")
+        // Apps that put the phone on a car's screen: ZLink, Carlinkit and the like.
+        private val CAR_WORDS = listOf("zlink", "carlink", "carplay", "autokit")
         private val CAR_PREFIXES = listOf("com.android.car", "com.google.android.apps.automotive", "com.google.android.projection")
     }
 }

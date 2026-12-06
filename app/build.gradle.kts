@@ -84,6 +84,8 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.dash)
     implementation(libs.media3.session)
+    // The screen of a car that the app draws itself (lyrics and spectrum), through the navigation surface of the cars that allow it.
+    implementation(libs.car.app)
     implementation(libs.media3.hls)
     implementation(libs.media3.ui.compose)
     implementation(libs.media3.datasource)

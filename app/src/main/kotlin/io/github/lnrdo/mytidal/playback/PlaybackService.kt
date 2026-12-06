@@ -356,6 +356,7 @@ class PlaybackService : MediaLibraryService() {
         registerReceiver(object : android.content.BroadcastReceiver() {
             override fun onReceive(context: android.content.Context, intent: Intent) { carDisplay.screen(intent.action == Intent.ACTION_SCREEN_ON) }
         }.also { screenReceiver = it }, android.content.IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) })
+        CarDisplay.current = carDisplay
         carDisplay.screen(getSystemService(android.os.PowerManager::class.java).isInteractive)
         app.sources.onGains = { id -> Handler(Looper.getMainLooper()).post { if (player.currentMediaItem?.mediaId == id) applyNormalization() } }
         io.github.lnrdo.mytidal.playback.usb.UsbDac.init(this)
@@ -384,8 +385,9 @@ class PlaybackService : MediaLibraryService() {
         val activity = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaLibrarySession.Builder(this, player, object : MediaLibrarySession.Callback {
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-                // A car's app is let in whether or not Android calls it trusted: it is what the listener drives with.
-                if (controller.packageName != packageName && !controller.isTrusted && !carDisplay.isCar(controller.packageName)) return MediaSession.ConnectionResult.reject()
+                // Whoever asks to browse is let in: the apps that bring a phone to a car (Android Auto, ZLink and the like) are not trusted by Android, and a refused
+                // one shows the app as "open on the phone", without its icon. What a car may do is playing and browsing, as with any media app.
+                android.util.Log.i("OpenTune", "Controller ${controller.packageName} connects, trusted=${controller.isTrusted}")
                 val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(PlaybackCommands.SleepTimer)
                     .add(PlaybackCommands.Favorite).add(PlaybackCommands.Shuffle).add(PlaybackCommands.Repeat).add(PlaybackCommands.Djai).add(PlaybackCommands.Radio).build()
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
@@ -719,6 +721,7 @@ class PlaybackService : MediaLibraryService() {
         stopSelf()
     }
     override fun onDestroy() {
+        CarDisplay.current = null
         runCatching { carDisplay.release() }
         screenReceiver?.let { runCatching { unregisterReceiver(it) } }
         finishListening()

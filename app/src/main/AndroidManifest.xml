@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
+    <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
     <!-- A car or a locked phone starts the playback while the app is in the background; an app that is not under the battery limits may start it. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- The app updates itself: it hands the APK of a new version to the package installer, and Android asks the listener once to allow it. -->
@@ -64,11 +66,20 @@
         <!-- The small mark that Android Auto shows next to what plays: the bars of a spectrum, tinted by the car. -->
         <meta-data android:name="androidx.car.app.TintableAttributionIcon" android:resource="@drawable/ic_car_spectrum" />
         <!-- MediaSession checks controller identity before granting commands. -->
-        <service android:name=".playback.PlaybackService" android:icon="@drawable/ic_car_spectrum" android:exported="true" android:foregroundServiceType="mediaPlayback" tools:ignore="ExportedService">
+        <!-- No icon of its own: a car lists the app with its launcher icon, which every host can draw (a vector icon on the service left the app without one). -->
+        <service android:name=".playback.PlaybackService" android:exported="true" android:foregroundServiceType="mediaPlayback" tools:ignore="ExportedService">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="androidx.media3.session.MediaSessionService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <!-- The screen of lyrics and spectrum that the car shows: a navigation screen of the Car App Library, where an app draws its own canvas. -->
+        <meta-data android:name="androidx.car.app.minCarApiLevel" android:value="1" />
+        <service android:name=".playback.car.VisualizerCarService" android:exported="true" android:label="@string/car_visual_name" android:icon="@mipmap/ic_launcher">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.NAVIGATION" />
             </intent-filter>
         </service>
         <service android:name="androidx.work.impl.foreground.SystemForegroundService" android:foregroundServiceType="dataSync" tools:node="merge" />

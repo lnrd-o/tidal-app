@@ -150,6 +150,7 @@ class StemManager(private val app: OpenTuneApp) {
     fun separate(track: Track, model: StemModel, limitMb: Int = 1500, power: Int = 2, npu: Boolean = true, fast: Boolean = false, cool: Boolean = false) {
         val wanted = if (npu) Accelerator.NPU else Accelerator.CPU
         if (jobs[track.id]?.isActive == true) return
+        if (StemBattery.low(app, app.settings.state.value.stemsMinBattery)) { set(track.id, StemProgress(StemProgress.Phase.FAILED, model = model)); return }
         set(track.id, StemProgress(StemProgress.Phase.WAITING, model = model))
         jobs[track.id] = scope.launch {
             one.withLock {
@@ -184,7 +185,7 @@ class StemManager(private val app: OpenTuneApp) {
                             lastChunk = System.currentTimeMillis()
                         }
                         ThermalGovernor.separating = true
-                        val cancelled = { jobs[track.id]?.isActive != true || song.failed }
+                        val cancelled = { jobs[track.id]?.isActive != true || song.failed || StemBattery.low(app, app.settings.state.value.stemsMinBattery) }
                         val clock = StageClock(ScnetSeparator.STAGES)
                         val separated = when (network) {
                             is ScnetNetwork -> ScnetSeparator(network, clock = clock).separate(song, writer, progress, cancelled)
@@ -210,6 +211,8 @@ class StemManager(private val app: OpenTuneApp) {
     private fun freeLater() { scope.launch { delay(IDLE_MS); StemNetworks.closeIfIdle(IDLE_MS) } }
 
     private companion object { const val IDLE_MS = 120_000L }
+
+    fun cancelAll() { jobs.keys.toList().forEach(::cancel) }
 
     fun cancel(id: String) { jobs.remove(id)?.cancel(); set(id, null) }
 

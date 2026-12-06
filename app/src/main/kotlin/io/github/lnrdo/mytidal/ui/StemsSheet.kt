@@ -30,6 +30,7 @@ import io.github.lnrdo.mytidal.R
 import io.github.lnrdo.mytidal.core.Track
 import io.github.lnrdo.mytidal.core.formatDuration
 import io.github.lnrdo.mytidal.core.stems.Stem
+import io.github.lnrdo.mytidal.stems.StemBattery
 import io.github.lnrdo.mytidal.stems.StemDownloader
 import io.github.lnrdo.mytidal.stems.StemModel
 import io.github.lnrdo.mytidal.stems.StemSwitch
@@ -100,6 +101,9 @@ fun StemsSheet(track: Track, state: AppState, vm: MainViewModel, onClose: () -> 
                     }
                 }
                 job != null && job.phase != StemProgress.Phase.DONE && job.phase != StemProgress.Phase.FAILED -> Working(job) { manager.cancel(track.id) }
+                !ready && StemBattery.low(context, state.settings.stemsMinBattery) -> {
+                    Text(stringResource(R.string.stems_battery_low, state.settings.stemsMinBattery), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 job?.phase == StemProgress.Phase.FAILED && !ready -> {
                     Text(stringResource(R.string.stems_failed), color = MaterialTheme.colorScheme.error)
                     SeparateControls(model, auto) { manager.separate(track, model, state.settings.stemsCacheMb, power, state.settings.stemsNpu, state.settings.stemsFast, state.settings.stemsCool) }

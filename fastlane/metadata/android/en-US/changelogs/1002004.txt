@@ -1,0 +1,2 @@
+- Share: the player has a Share button (in its menu, on its top bar and with its tools). It opens a sheet with three ways: the link of the song (copied), the link with another app, or a story, which opens the choice of the design to share.
+- Spatial audio shows in the player: the icon joins the quality badge in one pill (and the quality line of the rounded player) while the upmix is on.

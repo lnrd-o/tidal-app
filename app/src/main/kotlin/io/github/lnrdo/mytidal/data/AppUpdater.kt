@@ -189,7 +189,7 @@ class AppUpdater(private val app: OpenTuneApp) {
     private fun inFront(): Boolean {
         val info = ActivityManager.RunningAppProcessInfo()
         ActivityManager.getMyMemoryState(info)
-        return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+        return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
     /** A notice of the updates: the title with the version, and a tap that opens [open]. */

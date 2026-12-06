@@ -87,6 +87,7 @@ class PlaybackService : MediaLibraryService() {
     private val tree by lazy { BrowseTree(app) }
     private lateinit var app: OpenTuneApp
     private lateinit var player: ExoPlayer
+    private var screenReceiver: android.content.BroadcastReceiver? = null
     private val carDisplay by lazy { CarDisplay(app, scope, { player }, djHost::lyricsOf) }
     private var sleepJob: Job? = null
     private var sleepAtTrackEnd = false
@@ -351,6 +352,11 @@ class PlaybackService : MediaLibraryService() {
         app = application as OpenTuneApp
         player = buildPlayer(0, true)
         player.addListener(playerListener)
+        // The notification and the lock screen show the same picture as a car does while the screen is on.
+        registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: Intent) { carDisplay.screen(intent.action == Intent.ACTION_SCREEN_ON) }
+        }.also { screenReceiver = it }, android.content.IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) })
+        carDisplay.screen(getSystemService(android.os.PowerManager::class.java).isInteractive)
         app.sources.onGains = { id -> Handler(Looper.getMainLooper()).post { if (player.currentMediaItem?.mediaId == id) applyNormalization() } }
         io.github.lnrdo.mytidal.playback.usb.UsbDac.init(this)
         io.github.lnrdo.mytidal.playback.dj.neural.RhythmStore.init(this)
@@ -705,12 +711,16 @@ class PlaybackService : MediaLibraryService() {
     private companion object { const val SLEEP_FADE_MS = 12_000L }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
+    /** The app is closed from the recent apps: the music stops, the notification goes and the service ends, whatever was playing. */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val current = session?.player
-        if (current == null || !current.playWhenReady || current.mediaItemCount == 0) stopSelf()
+        runCatching { carDisplay.release() }
+        runCatching { app.stems.cancelAll() }
+        pauseAllPlayersAndStopSelf()
+        stopSelf()
     }
     override fun onDestroy() {
         runCatching { carDisplay.release() }
+        screenReceiver?.let { runCatching { unregisterReceiver(it) } }
         finishListening()
         if (Build.VERSION.SDK_INT >= 23) audioManager.unregisterAudioDeviceCallback(deviceCallback)
         runCatching { connectivity.unregisterNetworkCallback(networkCallback) }

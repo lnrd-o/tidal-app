@@ -254,7 +254,7 @@ fun OpenTuneRoot(vm: MainViewModel, state: AppState, initialDestination: Destina
                     SettingRow(OpenTuneIcons.Radio, stringResource(R.string.track_radio), onClick = { vm.playTrackRadio(track); trackMenu = null })
                     SettingRow(OpenTuneIcons.Info, stringResource(R.string.album_credits), onClick = { vm.showCredits("track", track.id, "${track.title} · ${track.artist}"); trackMenu = null })
                 }
-                if (!track.isFile) SettingRow(OpenTuneIcons.Share, stringResource(R.string.share_story_button), onClick = {
+                if (!track.isFile) SettingRow(OpenTuneIcons.Share, stringResource(R.string.share_title), onClick = {
                     storyTrack = track; trackMenu = null
                 })
                 if (track.onDevice || (state.signedIn && !state.settings.offline)) SettingRow(OpenTuneIcons.Equalizer, stringResource(R.string.stems_title), onClick = { stemsTrack = track; trackMenu = null })
@@ -267,7 +267,7 @@ fun OpenTuneRoot(vm: MainViewModel, state: AppState, initialDestination: Destina
     if (statsInfo) AlertDialog(onDismissRequest = { statsInfo = false }, text = { Text(stringResource(R.string.stats_info)) },
         confirmButton = { TextButton(onClick = { statsInfo = false }) { Text(stringResource(R.string.action_close)) } })
     state.update?.let { found -> UpdateDialog(found, vm.app.installer, onNow = { vm.installUpdate(found) }, onLater = vm::dismissUpdate) }
-    storyTrack?.let { track -> StoryShareSheet(track, track.quality.orEmpty(), vm::storyDetails) { storyTrack = null } }
+    storyTrack?.let { track -> TrackShareSheet(track, track.quality.orEmpty(), vm::storyDetails) { storyTrack = null } }
     state.video?.let { video -> VideoPlayerOverlay(video, state.settings.offline, state.settings.videoQuality, { choice -> vm.settings { it.copy(videoQuality = choice) } }, vm::closeVideo) }
     state.credits?.let { credits -> CreditsSheet(credits, onClose = vm::dismissCredits, onPerson = { person ->
         vm.dismissCredits()

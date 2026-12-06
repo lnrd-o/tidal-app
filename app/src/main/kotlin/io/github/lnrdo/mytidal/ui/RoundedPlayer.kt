@@ -215,7 +215,7 @@ private fun RoundedPlayerBody(
                 CompositionLocalProvider(LocalBackdrop provides backdrop, LocalPlayerScale provides scale) {
                     val title: @Composable () -> Unit = { TitleRow(track, saved, { vm.favorite(track) }, { menu = true }, onAlbum, onArtist) }
                     val now: @Composable () -> Unit = { NowLine(state, { lyrics = true }, { djSheet = true }, onQueue) }
-                    val seek: @Composable () -> Unit = { RoundSeek(vm, track.id, state.playback.duration, state.playback.quality, cues, accent) { path = true } }
+                    val seek: @Composable () -> Unit = { RoundSeek(vm, track.id, state.playback.duration, state.playback.quality, cues, accent, state.settings.spatialMode != "off") { path = true } }
                     val transport: @Composable () -> Unit = { Transport(state, vm) }
                     val tools: @Composable () -> Unit = { Tools(state, lyrics, { lyrics = !lyrics }, { djSheet = true }, onQueue) { path = true } }
                     if (landscape) Row(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = side, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(side),
@@ -260,7 +260,7 @@ private fun RoundedPlayerBody(
                                 Spacer(Modifier.height(coverHeight * .80f))
                                 Gap(0.dp, 1f)
                             }
-                            Box(Modifier.onGloballyPositioned { controlsTop = it.positionInRoot().y.toInt() }) { if (!squared) QualityLine(state.playback.quality, Modifier) { path = true } }
+                            Box(Modifier.onGloballyPositioned { controlsTop = it.positionInRoot().y.toInt() }) { if (!squared) QualityLine(state.playback.quality, Modifier, state.settings.spatialMode != "off") { path = true } }
                             if (!squared) Spacer(Modifier.height(14.dp * scale))
                             Column(Modifier.widthIn(max = measure).fillMaxWidth()) {
                                 title()
@@ -291,7 +291,7 @@ private fun RoundedPlayerBody(
     if (stemsOpen) StemsSheet(track, state, vm) { stemsOpen = false }
     if (spatialOpen) SpatialSheet(state, vm) { spatialOpen = false }
     if (timer) SleepTimerSheet(state, vm) { timer = false }
-    if (storyShare) StoryShareSheet(track, state.playback.quality, vm::storyDetails) { storyShare = false }
+    if (storyShare) TrackShareSheet(track, state.playback.quality, vm::storyDetails) { storyShare = false }
 }
 
 /** How much larger or smaller than a common phone the controls are drawn, from the height of the screen. */
@@ -371,12 +371,14 @@ private fun Handle(modifier: Modifier) {
 
 /** The source in plain words over the foot of the cover: codec, bits, rate, bit rate and channels. A tap opens the signal path. */
 @Composable
-private fun QualityLine(quality: String, modifier: Modifier, onClick: () -> Unit) {
+private fun QualityLine(quality: String, modifier: Modifier, spatial: Boolean = false, onClick: () -> Unit) {
     val source = SourceReadout.from(quality)
     if (source.codec.isBlank()) return
     val text = listOfNotNull(source.codec, source.bits?.let { "$it-bit" }, source.sampleRate?.let { "$it kHz" }, source.bitrate?.let { "$it kbps" }).joinToString(" · ")
-    Text(text, modifier.blurPane(CircleShape, fill = .1f).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 5.dp),
-        fontFamily = AppFonts.body, fontSize = 11.sp, color = Ink.copy(alpha = .8f))
+    Row(modifier.blurPane(CircleShape, fill = .1f).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, fontFamily = AppFonts.body, fontSize = 11.sp, color = Ink.copy(alpha = .8f))
+        if (spatial) { Spacer(Modifier.width(8.dp)); Icon(OpenTuneIcons.Spatial, stringResource(R.string.spatial_title), Modifier.size(13.dp), tint = Ink.copy(alpha = .8f)) }
+    }
 }
 
 
@@ -477,7 +479,7 @@ private fun NowLine(state: AppState, onLyrics: () -> Unit, onDj: () -> Unit, onQ
 @OptIn(ExperimentalMaterial3Api::class)
 @UnstableApi
 @Composable
-private fun RoundSeek(vm: MainViewModel, trackId: String, duration: Long, quality: String, cues: List<Cue>, accent: Color, onQuality: () -> Unit) {
+private fun RoundSeek(vm: MainViewModel, trackId: String, duration: Long, quality: String, cues: List<Cue>, accent: Color, spatial: Boolean = false, onQuality: () -> Unit) {
     val position by LocalPlaybackPosition.current.collectAsStateWithLifecycle()
     val buffered by LocalBufferedPosition.current.collectAsStateWithLifecycle()
     var seeking by remember(trackId) { mutableStateOf<Float?>(null) }
@@ -513,6 +515,8 @@ private fun RoundSeek(vm: MainViewModel, trackId: String, duration: Long, qualit
         if (label != null) Row(Modifier.clickable(role = Role.Button, onClick = onQuality).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (tier == QualityTier.MAX || tier == QualityTier.HIFI) { Icon(OpenTuneIcons.GraphicEq, null, Modifier.size(14.dp), tint = Ink.copy(alpha = .6f)); Spacer(Modifier.width(5.dp)) }
             Text(label, fontFamily = AppFonts.body, fontSize = 12.sp, color = Ink.copy(alpha = .6f))
+            // Spatial audio joins the quality in one pill: a small divider and the icon.
+            if (spatial) { Spacer(Modifier.width(7.dp)); Box(Modifier.width(1.dp).height(10.dp).background(Ink.copy(alpha = .35f))); Spacer(Modifier.width(7.dp)); Icon(OpenTuneIcons.Spatial, stringResource(R.string.spatial_title), Modifier.size(14.dp), tint = Ink.copy(alpha = .6f)) }
         }
         val left = ((duration - (seeking?.toLong() ?: position)).coerceAtLeast(0))
         Text("-" + formatDuration(left), Modifier.weight(1f), fontFamily = AppFonts.body, fontSize = 12.sp, color = Ink.copy(alpha = .6f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
@@ -639,7 +643,7 @@ private fun GlassMenu(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     QuickAction(if (saved) OpenTuneIcons.Favorite else OpenTuneIcons.FavoriteBorder, stringResource(if (saved) R.string.rounded_dislike else R.string.track_save)) { act(onLike) }
                     QuickAction(OpenTuneIcons.GraphicEq, stringResource(R.string.rounded_menu_spectrum)) { act(onSpectrum) }
-                    QuickAction(OpenTuneIcons.Share, stringResource(R.string.share_story_button)) { act(onShare) }
+                    QuickAction(OpenTuneIcons.Share, stringResource(R.string.share_title)) { act(onShare) }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 12.dp), color = Ink.copy(alpha = .12f))
                 if (!downloaded) MenuRow(OpenTuneIcons.Download, stringResource(R.string.action_download)) { act(onDownload) }

@@ -4,6 +4,20 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.2.4] - 2026-12-05
+
+### Added
+
+- Share: the player has a Share button (in its menu, on its top bar and with its tools). It opens a sheet with three ways: the link of the song (copied), the link with another app, or a story, which opens the choice of the design to share.
+- Spatial audio shows in the player: the icon joins the quality badge in one pill (and the quality line of the rounded player) while the upmix is on.
+- Stems wait at low battery: at 30% or less, and not charging, no new song is separated (a separation under way stops). Stems has a choice for the level: 20, 30, 40, 50 or never. Songs that are already separated play as always.
+- The notification and the lock screen show the same picture as a car (the lyrics and the spectrum on the cover) while the screen is on and the app is not in front.
+
+### Changed
+
+- Settings are in groups that follow what they do: Account, Playback, Sound, TIDAL quality and network, Appearance, Storage and downloads, Listening, Data and About. The Experimental group is gone: each of its settings is with its kind.
+- Closing the app from the recent apps stops the music, removes the notification and ends the service, whatever was playing.
+
 ## [1.2.3] - 2026-12-05
 
 ### Added

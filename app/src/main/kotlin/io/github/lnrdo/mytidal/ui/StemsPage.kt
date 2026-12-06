@@ -60,6 +60,13 @@ fun StemsPage(state: AppState, vm: MainViewModel) {
                 if (best != null) Text(stringResource(R.string.stems_page_auto_text, modelName(best)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        item { SectionTitle(stringResource(R.string.stems_page_battery)) }
+        for (level in listOf(30, 20, 40, 50, 0)) item(key = "battery-$level") {
+            Row(Modifier.fillMaxWidth().clickable { vm.settings { it.copy(stemsMinBattery = level) } }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(settings.stemsMinBattery == level, { vm.settings { it.copy(stemsMinBattery = level) } })
+                Text(if (level == 0) stringResource(R.string.stems_battery_off) else stringResource(R.string.stems_battery_at, level), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
         item { SwitchRow(OpenTuneIcons.Device, stringResource(R.string.stems_page_npu), settings.stemsNpu, { on -> vm.settings { it.copy(stemsNpu = on) } }, stringResource(R.string.stems_page_npu_text)) }
         item { SwitchRow(OpenTuneIcons.Timer, stringResource(R.string.stems_page_cool), settings.stemsCool, { on -> vm.settings { it.copy(stemsCool = on) } }, stringResource(R.string.stems_page_cool_text)) }
         // Shown when the 8-bit front of SCNet is on the device.

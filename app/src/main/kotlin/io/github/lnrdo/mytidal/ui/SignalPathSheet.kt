@@ -89,7 +89,7 @@ fun qualityTier(label: String, decoded: SignalPath.Decoded? = null): QualityTier
 
 /** The small rectangular span that names the quality of the stream. A tap opens the signal path. */
 @Composable
-fun QualityBadge(label: String, modifier: Modifier = Modifier, color: Color? = null, onClick: () -> Unit) {
+fun QualityBadge(label: String, modifier: Modifier = Modifier, color: Color? = null, spatial: Boolean = false, onClick: () -> Unit) {
     val source = SourceReadout.from(label)
     val tier = qualityTier(label)
     // Gold for MAX, cyan for HiFi, white for everything else.
@@ -108,6 +108,11 @@ fun QualityBadge(label: String, modifier: Modifier = Modifier, color: Color? = n
         if (detail != null) {
             Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(9.dp).background(tint.copy(alpha = .4f)))
             Text(detail, fontFamily = AppFonts.mono, fontSize = 9.sp, lineHeight = 12.sp, color = tint.copy(alpha = .85f))
+        }
+        // Spatial audio is part of the badge: a divider and the icon, so that the path of the sound reads in one place.
+        if (spatial) {
+            Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(9.dp).background(tint.copy(alpha = .4f)))
+            Icon(OpenTuneIcons.Spatial, stringResource(R.string.spatial_title), Modifier.size(12.dp), tint = tint)
         }
     }
 }

@@ -329,6 +329,7 @@ fun NowPlayingScreen(
                                 val marker = rhythmMarker(state.settings.djai && state.settings.djNeural)
                                 TextTool(OpenTuneIcons.Djai, stringResource(R.string.djai_name), state.settings.djai, marker?.first, marker?.second) { djSheet = true; poke() }
                                 TextTool(OpenTuneIcons.Equalizer, stringResource(R.string.stems_title), state.settings.stemsOn) { stemsSheet = true; poke() }
+                                TextTool(OpenTuneIcons.Share, stringResource(R.string.share_title), false) { storyShare = true; poke() }
                             }
                             UpNext(state, vm, onQueue)
                         }
@@ -358,10 +359,10 @@ fun NowPlayingScreen(
                     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         // Both sides are 144 dp wide, so the badge sits in the exact middle.
                         Box(Modifier.width(144.dp)) { IconButton(onClick = onClose) { Icon(OpenTuneIcons.KeyboardArrowDown, stringResource(R.string.player_close), Modifier.size(26.dp), tint = Color.White) } }
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { QualityBadge(state.playback.quality, onClick = { path = true; poke() }) }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { QualityBadge(state.playback.quality, Modifier.wrapContentWidth(unbounded = true), spatial = state.settings.spatialMode != "off", onClick = { path = true; poke() }) }
                         Row(Modifier.width(144.dp), horizontalArrangement = Arrangement.End) {
                             IconButton(onClick = { spectrum = true }) { Icon(OpenTuneIcons.GraphicEq, stringResource(R.string.path_fullscreen), Modifier.size(21.dp), tint = Color.White) }
-                            IconButton(onClick = { storyShare = true }) { Icon(OpenTuneIcons.Share, stringResource(R.string.share_story_button), Modifier.size(21.dp), tint = Color.White) }
+                            IconButton(onClick = { storyShare = true }) { Icon(OpenTuneIcons.Share, stringResource(R.string.share_title), Modifier.size(21.dp), tint = Color.White) }
                             IconButton(onClick = { onMenu(track) }) { Icon(OpenTuneIcons.MoreVert, stringResource(R.string.player_track_options), Modifier.size(21.dp), tint = Color.White) }
                         }
                     }
@@ -388,7 +389,7 @@ fun NowPlayingScreen(
     if (spectrum) SpectrumScreen(state, accent, onStyle = { next -> vm.settings { it.copy(spectrumStyle = next.id) } }) { spectrum = false }
     if (timer) SleepTimerSheet(state, vm) { timer = false }
     if (stemsSheet) StemsSheet(track, state, vm) { stemsSheet = false }
-    if (storyShare) StoryShareSheet(track, state.playback.quality, vm::storyDetails) { storyShare = false }
+    if (storyShare) TrackShareSheet(track, state.playback.quality, vm::storyDetails) { storyShare = false }
 }
 
 /** A rectangular heart that jumps in at the double tap and fades. */

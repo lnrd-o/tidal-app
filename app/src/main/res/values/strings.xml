@@ -450,6 +450,9 @@
     <string name="licenses_apache">Apache License 2.0</string>
     <string name="login_no_browser">A browser is needed to sign in. Install one and try again.</string>
     <string name="login_button">Sign in to TIDAL</string>
+    <string name="settings_sound">Sound</string>
+    <string name="settings_storage">Storage and downloads</string>
+    <string name="settings_network">TIDAL quality and network</string>
     <string name="settings_account">Account</string>
     <string name="settings_connected">Connected to TIDAL</string>
     <string name="settings_connect_text">Sign in to stream, download and manage your TIDAL library</string>
@@ -717,6 +720,13 @@
     <string name="player_gesture_close">Swipe down to close</string>
     <string name="queue_playing_next">Playing next</string>
     <!-- Story and sharing -->
+    <string name="share_title">Share</string>
+    <string name="share_link">Link</string>
+    <string name="share_link_text">Copy the link of the song.</string>
+    <string name="share_app">Another app</string>
+    <string name="share_app_text">Send the link of the song with an app of your choice.</string>
+    <string name="share_story">Story</string>
+    <string name="share_story_text">Choose a design and share it as a story.</string>
     <string name="share_story_button">Share story</string>
     <string name="share_story_preview_title">Story card</string>
     <string name="share_to_instagram">Instagram Stories</string>
@@ -1162,9 +1172,9 @@
     <string name="look_section_fps">Animation frame rate</string>
     <string name="setup_background">Run in the background</string>
     <string name="setup_background_text">Lets a car, or the phone while it is locked, start and change songs. Without it Android may refuse to start the music while the app is closed.</string>
-    <string name="look_section_car">Car screen</string>
+    <string name="look_section_car">Car and notification screen</string>
     <string name="look_car_both">Lyrics and spectrum</string>
-    <string name="look_car_both_text">A car cannot draw the app, but it draws the cover: the app draws the lyrics and the bars on it, a few times a second, while a car is connected.</string>
+    <string name="look_car_both_text">A car cannot draw the app, but it draws the cover: the app draws the lyrics and the bars on it, a few times a second, for a car and for the notification and the lock screen while the app is not in front.</string>
     <string name="look_car_lyrics">Lyrics only</string>
     <string name="look_car_lyrics_text">The line that sings now on the cover; it changes with each line, so it asks the least of the phone.</string>
     <string name="look_car_cover">The cover only</string>
@@ -1353,6 +1363,10 @@
     <string name="stems_page_delete_all">Delete all stems</string>
     <string name="stems_page_fast">Faster SCNet (8-bit)</string>
     <string name="stems_page_fast_text">About a third quicker. The stems are a little less clean than with full precision.</string>
+    <string name="stems_battery_low">The battery is at %1$d%% or less, so no new song is separated until the phone charges. The songs that are already separated play as always.</string>
+    <string name="stems_page_battery">Pause at low battery</string>
+    <string name="stems_battery_off">Never pause</string>
+    <string name="stems_battery_at">At %1$d%% or less, while not charging</string>
     <string name="stems_switch">Stems on</string>
     <string name="stems_switch_text">Songs with stems play your mix, until you turn this off.</string>
     <string name="stems_reset">Reset</string>

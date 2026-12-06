@@ -29,7 +29,7 @@ import okhttp3.Request
 import java.io.ByteArrayOutputStream
 
 /**
- * What a car shows of the song while it plays. A car does not draw an app's own screen, but it does draw the cover of the song that plays, so the app draws a
+ * What a car, and the notification of the phone, show of the song while it plays. A car does not draw an app's own screen, but it does draw the cover of the song that plays, so the app draws a
  * picture and gives it as that cover: the cover of the album dimmed, the line of the lyrics that sings now between the lines around it, and, if the listener wants
  * it, the spectrum as bars below. The picture changes a few times a second while a car is connected and music plays, and the cover goes back when the car leaves.
  *
@@ -56,6 +56,21 @@ class CarDisplay(
     private var lines: List<LyricLine>? = null
     private var cover: Bitmap? = null
     private var watching = false
+    private var screenOn = false
+
+    private fun active() = cars.isNotEmpty() || screenOn
+
+    /** The screen turns on or off: with it on, the notification and the lock screen show the picture too, whenever the app itself is not in front. */
+    fun screen(on: Boolean) {
+        screenOn = on
+        if (on) ensureRunning() else if (cars.isEmpty()) { stop(); restore() }
+    }
+
+    private fun appInFront(): Boolean {
+        val info = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(info)
+        return info.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
 
     /** A controller that is a car's app (Android Auto, or the media app of a car that runs Android). */
     fun isCar(packageName: String) = packageName in CAR_APPS || CAR_PREFIXES.any { packageName.startsWith(it) }
@@ -63,10 +78,10 @@ class CarDisplay(
     fun connected(packageName: String) { if (isCar(packageName)) { cars += packageName; ensureRunning() } }
 
     fun disconnected(packageName: String) {
-        if (cars.remove(packageName) && cars.isEmpty()) { stop(); restore() }
+        if (cars.remove(packageName) && !active()) { stop(); restore() }
     }
 
-    fun release() { stop(); restore() }
+    fun release() { screenOn = false; stop(); restore() }
 
     private fun ensureRunning() {
         if (job?.isActive == true || broken || app.settings.state.value.carDisplay <= 0) return
@@ -89,9 +104,11 @@ class CarDisplay(
     }
 
     private suspend fun loop() {
-        while (scope.isActive && cars.isNotEmpty()) {
+        while (scope.isActive && active()) {
             val mode = app.settings.state.value.carDisplay
             if (mode <= 0) { restore(); delay(2_000); continue }
+            // With no car, the picture is for the notification: nothing is drawn while the app itself is on the screen.
+            if (cars.isEmpty() && appInFront()) { delay(1_000); continue }
             val p = player()
             val item = p.currentMediaItem
             if (item == null || !p.isPlaying) { delay(500); continue }

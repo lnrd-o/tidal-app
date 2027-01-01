@@ -42,12 +42,14 @@ object Camelot {
     private fun number(code: String) = code.dropLast(1).toIntOrNull()
     private fun letter(code: String) = code.lastOrNull()
 
-    /** How well two keys mix, from 0 to 1. Same key 1, a step on the wheel .9, the relative key .8, two steps .5, a diagonal step .4. */
-    fun compatibility(a: String?, b: String?): Double {
+    /** How well two keys mix, from 0 to 1. Same key 1, a step on the wheel .9, the relative key .8, two steps .5, a diagonal step .4.
+     * In a set that is [rising], two or seven steps up in the same mode lift the energy, and count .85. */
+    fun compatibility(a: String?, b: String?, rising: Boolean = false): Double {
         if (a == null || b == null) return 0.5
         val na = number(a) ?: return 0.5; val nb = number(b) ?: return 0.5
         val steps = minOf(abs(na - nb), 12 - abs(na - nb))
         val same = letter(a) == letter(b)
+        if (rising && same && Math.floorMod(nb - na, 12).let { it == 2 || it == 7 }) return 0.85
         return when {
             same && steps == 0 -> 1.0
             same && steps == 1 -> 0.9

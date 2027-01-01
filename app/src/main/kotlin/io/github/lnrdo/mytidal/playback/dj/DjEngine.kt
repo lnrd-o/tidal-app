@@ -46,6 +46,10 @@ class DjOptions(
     val neural: Boolean = false,
     /** The genre model reads the style of the songs ahead. */
     val genreAi: Boolean = false,
+    /** D'JAI picks among its ways of mixing. */
+    val recipes: Boolean = false,
+    /** Voices are kept apart, with the lyrics and the stems. */
+    val voices: Boolean = false,
 )
 
 /** The tempo that TIDAL gave for the song of a media item, in its data, or null. */
@@ -73,6 +77,8 @@ interface DjHost {
     fun profileFile(): java.io.File
     /** The cue points that were found in the song with [id] on an earlier playthrough, in milliseconds. */
     fun cuesOf(id: String): List<Cue>
+    /** The listener's own cues in the song with [id]. */
+    fun hotCuesOf(id: String): List<io.github.lnrdo.mytidal.core.dj.HotCue> = emptyList()
     /** Keeps the cue points that were found in the song with [id]. */
     fun saveCues(id: String, cues: List<Cue>)
     /** The timed lyrics of the song with [id], from the device or, when it is allowed, from TIDAL, or null when it has none. */
@@ -119,6 +125,8 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
     /** Where the incoming song began, in milliseconds, and its cue points, for the transition that is prepared. */
     private var incomingStartMs = 0L
     private var incomingCues: List<Cue> = emptyList()
+    /** The listener's cue that the incoming song is entered at. */
+    private var entryMs: Long? = null
     /** What the plan of this transition does that is more than a mix, for the strip. */
     private var planEffects = ""
     /**
@@ -148,6 +156,20 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
     private var revalidatedWith = -1
     /** The energies of the songs that played last, the oldest first, for the arc of the set. */
     private val played = ArrayDeque<Double>()
+    /** The steps of the transition that is prepared, and what the last ones were. */
+    private var script: io.github.lnrdo.mytidal.core.dj.MixScript? = null
+    private var cuesOut: List<MixCue> = emptyList()
+    private var cuesIn: List<MixCue> = emptyList()
+    private var lastRecipe: io.github.lnrdo.mytidal.core.dj.Recipe? = null
+    private var sinceSpin = io.github.lnrdo.mytidal.core.dj.RecipePlanner.SPIN_EVERY
+    private var lastMix: LastMix? = null
+    private var loopFilled = false
+    /** Where songs are sung, for those that were asked about: null for a song without timed lyrics. */
+    private val voices = HashMap<String, io.github.lnrdo.mytidal.core.dj.VocalMap?>()
+    /** The loop of the listener: where it starts in the song, and how much the ring held when it began. [ownSeek] marks the seeks that the engine makes itself. */
+    private var loopStartMs = 0.0
+    private var loopBase = 0L
+    private var ownSeek = false
     private var state = State.OFF
     private var tick: Job? = null
 
@@ -229,6 +251,7 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
      */
     fun userChangedSong() {
         if (state == State.OFF) return
+        dropLoop()
         if (state != State.IDLE) abort("changed by hand")
         endScout()
         chosenFor = null; attempted = null; rechosenFor = null; checkedFor = null
@@ -249,6 +272,7 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
     /** The listener moved inside the song: a transition that was planned for the old position is dropped, and the planning is open again. */
     fun userSeeked() {
         if (state == State.OFF) return
+        if (!ownSeek) dropLoop()
         if (state != State.IDLE) abort("seek")
         attempted = null; rechosenFor = null; checkedFor = null
         publish()
@@ -256,6 +280,7 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
 
     fun onTrackChanged() {
         if (host.player.currentMediaItem?.mediaId == DjMix.pinnedNext) DjMix.pinnedNext = null
+        dropLoop()
         if (state != State.IDLE) return
         val slot = DjMix.sessionSlot
         analyzers[slot].hintBpm = hintFor(host.player.currentMediaItem)
@@ -310,6 +335,7 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
     }
 
     private fun stopRouting() {
+        dropLoop()
         endScout()
         DjMix.routing = false
         output.stop()
@@ -355,6 +381,8 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
     private fun idle() {
         val a = host.player
         if (!a.isPlaying) return
+        // While the listener loops a part of the song nothing is planned.
+        if (DjMix.loop.value != null) { watchLoop(a); return }
         val duration = a.duration
         if (duration == C.TIME_UNSET || duration < (if (djai) MIN_TRACK_MS else 20_000L)) return
         val next = a.nextMediaItemIndex
@@ -477,7 +505,7 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
         val scored = ahead.mapNotNull { i ->
             val measured = profiles[a.getMediaItemAt(i).mediaId] ?: return@mapNotNull null
             val summary = if (options.groove) measured.summary else measured.summary.withoutSwing()
-            val d = MixPlanner.decide(outgoing, summary, rate, measured.rate)
+            val d = MixPlanner.decide(outgoing, summary, rate, measured.rate, rising(outgoing))
             Triple(i, d.match, d.match + MixPlanner.rankBonus(d.kind, options.beatFirst) + 0.1 * (arc?.score(summary.energy) ?: 0.5))
         }
         val here = scored.firstOrNull { it.first == next } ?: return
@@ -608,6 +636,19 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
         return bpm
     }
 
+    /** How sure the genre of a song is, from 0 to 1. One that is only guessed from the sound counts for little. */
+    private fun sureOf(id: String?): Double = id?.let { io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.reading(it) }?.let { if (it.fromListener) 1.0 else (it.confidence * 1.4).coerceIn(.2, 1.0) } ?: .4
+
+    /** Whether the set climbs: the last songs each had as much energy as the one before, or more, and the last clearly more than the first. */
+    private fun rising(now: TrackSummary): Boolean = (played.toList().takeLast(2) + listOfNotNull(now.energy)).let { e -> e.size >= 2 && e.zipWithNext().all { (x, y) -> y >= x - .2 } && e.last() > e.first() + .3 }
+
+    private fun readVoices(id: String?) {
+        if (id == null || !options.voices || id in voices) return
+        voices[id] = null
+        if (voices.size > 64) voices.remove(voices.keys.first())
+        scope.launch { runCatching { host.lyricsOf(id) }.getOrNull()?.let { io.github.lnrdo.mytidal.core.dj.VocalMap.of(it) }?.let { voices[id] = it } }
+    }
+
     /** The genre that is known of a song, or null. What was heard, learned or said goes before the older file, whose genre may have been a guess. */
     private fun keptGenre(id: String): io.github.lnrdo.mytidal.core.dj.MusicGenre? = io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.reading(id).let { if (it != null) it.genre else profiles[id]?.summary?.genre }
 
@@ -656,7 +697,7 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
         val out = analyzers[slot]
         val rate = DjMix.streams[slot].ring?.rate ?: return
         val outgoing = TrackSummary(out.beat, out.key?.camelot, out.energyRecent, out.origin, swing = out.swing.takeIf { options.groove })
-            .let { it.withGenre(genreOf(a.currentMediaItem?.mediaId, it)) }
+            .let { it.withGenre(genreOf(a.currentMediaItem?.mediaId, it), sureOf(a.currentMediaItem?.mediaId)) }
         val next = a.nextMediaItemIndex
         if (next == C.INDEX_UNSET) return
         if (a.getMediaItemAt(next).mediaId == DjMix.pinnedNext) return
@@ -664,15 +705,15 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
         val candidates = upcoming(a).mapNotNull { i ->
             val key = a.getMediaItemAt(i).mediaId
 val measured = profiles[key]
-            (measured ?: online[key]?.let(::provisional))?.let { Candidate(i, if (options.groove) it.summary else it.summary.withoutSwing(), it.rate, verified = measured != null) }
+            (measured ?: online[key]?.let(::provisional))?.let { Candidate(i, (if (options.groove) it.summary else it.summary.withoutSwing()).let { s -> s.withGenre(s.genre, sureOf(key)) }, it.rate, verified = measured != null) }
         }
         android.util.Log.i("OpenTune", "D'JAI scores: " + candidates.joinToString { c ->
-            "%s%s %.0f%%".format(if (c.index == next) "*" else "", host.titleOf(a.getMediaItemAt(c.index)), MixPlanner.decide(outgoing, c.summary, rate, c.rate).match * 100)
+            "%s%s %.0f%%".format(if (c.index == next) "*" else "", host.titleOf(a.getMediaItemAt(c.index)), MixPlanner.decide(outgoing, c.summary, rate, c.rate, rising(outgoing)).match * 100)
         })
         // The songs that played last shape the choice: a run of loud songs, or of quiet ones, gives way to one that breaks it.
         val arc = if (options.arc) EnergyArc(played.toList() + listOfNotNull(outgoing.energy)) else null
-        val best = MixPlanner.choose(outgoing, rate, candidates, next, arc, options.minMatch, options.beatFirst) ?: return
-        val match = MixPlanner.decide(outgoing, best.summary, rate, best.rate).match
+        val best = MixPlanner.choose(outgoing, rate, candidates, next, arc, options.minMatch, options.beatFirst, rising(outgoing)) ?: return
+        val match = MixPlanner.decide(outgoing, best.summary, rate, best.rate, rising(outgoing)).match
         if (best.index != next) {
             promote(a, best.index)
             changedTitle = host.titleOf(a.getMediaItemAt(a.nextMediaItemIndex)); changedMatch = match
@@ -690,8 +731,8 @@ val measured = profiles[key]
         val next = a.nextMediaItemIndex
         if (a.getMediaItemAt(next).mediaId == DjMix.pinnedNext) return false
         val best = upcoming(a).filter { it != next }.mapNotNull { i ->
-            profiles[a.getMediaItemAt(i).mediaId]?.let { Triple(i, if (options.groove) it.summary else it.summary.withoutSwing(), it.rate) }
-        }.map { (i, summary, r) -> MixPlanner.decide(outgoing, summary, rate, r).let { d -> Triple(i, d.match, d.match + MixPlanner.rankBonus(d.kind, options.beatFirst)) } }
+            a.getMediaItemAt(i).mediaId.let { key -> profiles[key]?.let { Triple(i, (if (options.groove) it.summary else it.summary.withoutSwing()).let { s -> s.withGenre(s.genre, sureOf(key)) }, it.rate) } }
+        }.map { (i, summary, r) -> MixPlanner.decide(outgoing, summary, rate, r, rising(outgoing)).let { d -> Triple(i, d.match, d.match + MixPlanner.rankBonus(d.kind, options.beatFirst)) } }
             .filter { it.second >= maxOf(options.minMatch, current + RECHOOSE_GAIN) }.maxByOrNull { it.third }?.let { Pair(it.first, it.second) } ?: return false
         android.util.Log.i("OpenTune", "D'JAI changed the next song: %.0f%% on the mix, %.0f%% for %s".format(current * 100, best.second * 100, host.titleOf(a.getMediaItemAt(best.first))))
         promote(a, best.first)
@@ -709,7 +750,9 @@ val measured = profiles[key]
         b.pauseAtEndOfMediaItems = a.pauseAtEndOfMediaItems
         // A song whose drop is far into it starts a little before the blend that leads to the drop, so that it will have been decoded in time.
         incomingCues = if (options.cues && djai) host.cuesOf(items[next].mediaId) else emptyList()
-        incomingStartMs = startForDrop(items[next].mediaId, incomingCues)
+        entryMs = if (options.cues && djai) io.github.lnrdo.mytidal.core.dj.HotCues.entry(host.hotCuesOf(items[next].mediaId), items[next].mediaMetadata.durationMs ?: 0L)?.atMs else null
+        incomingStartMs = entryMs?.let { if (it > DROP_FAR_MS) it - DROP_LEAD_MS else 0L } ?: startForDrop(items[next].mediaId, incomingCues)
+        readVoices(id); readVoices(items[next].mediaId)
         b.setMediaItems(items, next, incomingStartMs)
         analyzers[inSlot].hintBpm = hintFor(items[next])
         DjMix.streams[inSlot].clear()
@@ -772,15 +815,15 @@ val measured = profiles[key]
         val incomingId = b.currentMediaItem?.mediaId
         val known = incomingId?.let { profiles[it] }?.summary
         val summaryOut = TrackSummary(analysisOut.beat, analysisOut.key?.camelot, analysisOut.energyRecent, analysisOut.origin, outCues, analysisOut.swing.takeIf { options.groove })
-            .let { it.withGenre(genreOf(itemId, it)) }
+            .let { it.withGenre(genreOf(itemId, it), sureOf(itemId)) }
         val summaryIn = TrackSummary(analysisIn.beat, known?.camelot ?: analysisIn.key?.camelot, known?.energy ?: (analysisIn.energyIntro ?: analysisIn.energyRecent), analysisIn.origin, inCues,
             (known?.swing ?: analysisIn.swing).takeIf { options.groove })
-            .let { it.withGenre(known?.genre ?: genreOf(incomingId, it)) }
+            .let { it.withGenre(known?.genre ?: genreOf(incomingId, it), sureOf(incomingId)) }
         val pos = DjMix.mixer.position(outSlot)
         // The pointer of the mixer trails the audible position by a few hundred milliseconds, so the end is placed a little early.
         val end = pos + (remaining / 1000.0 - END_BIAS_SECONDS) * ringOut.rate
         val first = ringIn.oldest().toDouble() + ringIn.rate * 0.1
-        var chosen = MixPlanner.decide(summaryOut, summaryIn, ringOut.rate, ringIn.rate)
+        var chosen = MixPlanner.decide(summaryOut, summaryIn, ringOut.rate, ringIn.rate, rising(summaryOut))
         // A song at twice or half the tempo is mixed on the beat with its grid read at half or double time: the plan and the kick lock use that grid.
         val gridIn = if (chosen.gridFactor != 1.0) summaryIn.withBeat(summaryIn.beat?.scaled(chosen.gridFactor)) else summaryIn
         if (chosen.gridFactor != 1.0 && checkedFor != incomingId) android.util.Log.i("OpenTune", "D'JAI mixes the next song at %s time".format(if (chosen.gridFactor > 1.0) "half" else "double"))
@@ -798,23 +841,41 @@ val measured = profiles[key]
                 return
             }
         }
+        // Where the start of each song is in its ring, for the lyrics, and the listener's own places to leave the one and to enter the other.
+        val zeroOut = ringOut.written - (DjMix.msOf(outSlot, itemId, ringOut.written.toDouble()) ?: a.currentPosition.toDouble()) * ringOut.rate / 1000.0
+        val zeroIn = ringIn.discontinuity - incomingStartMs * ringIn.rate / 1000.0
+        val store = io.github.lnrdo.mytidal.stems.StemSwitch.store
+        val exit = if (options.cues) io.github.lnrdo.mytidal.core.dj.HotCues.exit(host.hotCuesOf(itemId.orEmpty()), a.duration, a.currentPosition) else null
+        fun context(d: MixDecision, next: TrackSummary) = io.github.lnrdo.mytidal.core.dj.MixContext(outSlot, inSlot, d, summaryOut, next, ringOut.rate, ringIn.rate, DjMix.OUT_RATE, pos, end, first,
+            voicesOut = itemId?.let { voices[it] }?.takeIf { options.voices }?.let { io.github.lnrdo.mytidal.core.dj.DeckVoices(it, zeroOut, ringOut.rate) },
+            voicesIn = incomingId?.let { voices[it] }?.takeIf { options.voices }?.let { io.github.lnrdo.mytidal.core.dj.DeckVoices(it, zeroIn, ringIn.rate) },
+            stemsOut = options.voices && itemId?.let { store?.has(it) } == true, stemsIn = options.voices && incomingId?.let { store?.has(it) } == true,
+            enterAt = entryMs?.let { maxOf(first, zeroIn + it * ringIn.rate / 1000.0) }, exitAt = exit?.let { zeroOut + it.atMs * ringOut.rate / 1000.0 },
+            recipes = options.recipes, last = lastRecipe, sinceSpin = sinceSpin, seed = (itemId + incomingId).hashCode())
         var found: MixPlan? = null
         if (chosen.kind == MixKind.BEAT) {
-            // Two loud songs get a loop roll before the swap.
-            val roll = options.roll && (chosen.energyOutgoing ?: 0.0) >= ROLL_ENERGY && (chosen.energyIncoming ?: 0.0) >= ROLL_ENERGY
-            found = MixScheduler.schedule(outSlot, inSlot, chosen, summaryOut, gridIn, ringOut.rate, ringIn.rate, DjMix.OUT_RATE, pos, end, first, roll)
+            found = io.github.lnrdo.mytidal.core.dj.RecipePlanner.plan(context(chosen, gridIn))
             // A phrase boundary may be a few seconds away, so the planner waits for one unless the track is nearly over.
             if (found == null && !short) return
         }
         if (found == null) {
             // The songs are as alike as they were: a mix that did not fit on the beat is soft, but its match is not lowered.
-            chosen = MixDecision(MixKind.SOFT, 1.0, chosen.keyScore, chosen.bpmOutgoing, chosen.bpmIncoming, chosen.energyOutgoing, chosen.energyIncoming, chosen.energyScore, chosen.tempoScore, 16, chosen.grooveScore, chosen.genreScore)
-            found = MixScheduler.schedule(outSlot, inSlot, chosen, summaryOut, summaryIn, ringOut.rate, ringIn.rate, DjMix.OUT_RATE, pos, end, first, echo = options.echo) ?: return
+            chosen = MixDecision(MixKind.SOFT, 1.0, chosen.keyScore, chosen.bpmOutgoing, chosen.bpmIncoming, chosen.energyOutgoing, chosen.energyIncoming, chosen.energyScore, chosen.tempoScore, 16, chosen.grooveScore, chosen.genreScore, genreSure = chosen.genreSure)
+            found = io.github.lnrdo.mytidal.core.dj.RecipePlanner.plan(context(chosen, summaryIn)) ?: return
         } else {
             found = lockKicks(found, summaryOut.beat!!, gridIn.beat!!, ringOut, ringIn)
         }
+        // With the filters off they are no steps of the mix either, so that the picture does not show what is not heard.
+        if (!options.filters) found = found.copy(steps = found.steps.ifEmpty { io.github.lnrdo.mytidal.core.dj.MixScript.standard(found.blendBeats, found.tailBeats) }
+            .filterNot { it.move == io.github.lnrdo.mytidal.core.dj.MixMove.LOWPASS || it.move == io.github.lnrdo.mytidal.core.dj.MixMove.HIGHPASS })
+        script = io.github.lnrdo.mytidal.core.dj.MixScript(found); loopFilled = false
+        val beatSeconds = found.lengthOut.toDouble() / DjMix.OUT_RATE / found.beats.coerceAtLeast(1)
+        fun marks(cues: List<CueMark>, start: Double, rate: Double) = cues.filter { it.kind != CueKind.START && it.kind != CueKind.END }.map { MixCue(it.kind, (it.frame - start) / rate / beatSeconds) }.filter { it.beat >= 0 && it.beat < found.beats }
+        cuesOut = marks(outCues, found.startOutgoing, ringOut.rate.toDouble()); cuesIn = marks(inCues, found.startIncoming, ringIn.rate * found.speedIncoming)
+        android.util.Log.i("OpenTune", "D'JAI mixes by %s, %d and %d beats".format(found.recipe, found.blendBeats, found.tailBeats))
+        rideOut(found, zeroOut, ringOut.rate, beatSeconds)
         plan = found; decision = chosen
-        planEffects = listOfNotNull(if (found.kind == MixKind.BEAT && chosen.gridFactor > 1.0) "HALF" else if (found.kind == MixKind.BEAT && chosen.gridFactor < 1.0) "DOUBLE" else null,
+        planEffects = listOfNotNull(if (exit != null || entryMs != null) "YOUR CUE" else null, if (found.kind == MixKind.BEAT && chosen.gridFactor > 1.0) "HALF" else if (found.kind == MixKind.BEAT && chosen.gridFactor < 1.0) "DOUBLE" else null,
             if (found.roll != null) "ROLL" else null, if (found.dropEntry) "DROP" else null, if (found.echo != null) "ECHO" else null,
             if (outCues.any { it.kind == CueKind.OUTRO }) "OUTRO" else null).joinToString(" ")
         if (planEffects.isNotEmpty()) android.util.Log.i("OpenTune", "D'JAI effects: $planEffects")
@@ -832,11 +893,44 @@ val measured = profiles[key]
         pending = found
         incomingHeld = true
         b.playWhenReady = false
+        script?.steps?.filter { it.move == io.github.lnrdo.mytidal.core.dj.MixMove.STEM && it.incoming }?.takeIf { it.isNotEmpty() }?.let { steps ->
+            val beatMs = found.lengthOut * 1000.0 / DjMix.OUT_RATE / found.beats * found.speedIncoming
+            b.currentMediaItem?.mediaId?.let { id -> io.github.lnrdo.mytidal.stems.StemSwitch.rides[inSlot] = io.github.lnrdo.mytidal.core.stems.StemRide(id, steps.map { io.github.lnrdo.mytidal.core.stems.StemRamp(it.stem, enterMs + it.from * beatMs, enterMs + it.to * beatMs, true) }) }
+        }
         // The analyzer of the deck starts again after the seek, and reads where in the song it starts from here: the song is learned from its start.
         positions[inSlot] = cueMs
         b.seekTo(cueMs)
         android.util.Log.i("OpenTune", "D'JAI cue: the incoming song enters at %.1f s, held at %.1f s".format(enterMs / 1000, cueMs / 1000.0))
         state = State.CUEING
+    }
+
+    /** The fades of the stems of the song that leaves. The song is decoded a little ahead of what is heard, so they are set by the place in the song. */
+    private fun rideOut(p: MixPlan, zero: Double, rate: Int, beatSeconds: Double) {
+        val steps = p.steps.filter { it.move == io.github.lnrdo.mytidal.core.dj.MixMove.STEM && !it.incoming }
+        val id = itemId
+        if (steps.isEmpty() || id == null) return
+        val start = (p.startOutgoing - zero) * 1000.0 / rate
+        io.github.lnrdo.mytidal.stems.StemSwitch.rides[outSlot] = io.github.lnrdo.mytidal.core.stems.StemRide(id, steps.map { io.github.lnrdo.mytidal.core.stems.StemRamp(it.stem, start + it.from * beatSeconds * 1000, start + it.to * beatSeconds * 1000, false) })
+    }
+
+    /**
+     * Lets the incoming player go a little before its song is needed: at the start of the mix, or at the cut of one that has one. A song that repeats its start is
+     * held again once the loop is in the ring, until the loop lets go, so that the player does not run ahead of what is heard.
+     */
+    private fun feedIncoming(a: ExoPlayer, p: MixPlan, ringOut: PcmRing) {
+        val b = incoming ?: return
+        val beatMs = p.lengthOut * 1000.0 / DjMix.OUT_RATE / p.beats.coerceAtLeast(1)
+        val mixing = DjMix.mixer.mixing
+        val now = if (mixing) DjMix.mixer.progress * p.beats * beatMs else -(p.startOutgoing - DjMix.mixer.position(outSlot)) / ringOut.rate * 1000.0
+        val loop = script?.steps?.firstOrNull { it.move == io.github.lnrdo.mytidal.core.dj.MixMove.LOOP && it.incoming }
+        val ringIn = DjMix.streams[inSlot].ring
+        if (incomingHeld) {
+            val wait = if (loopFilled) loop!!.to * beatMs - RELEASE_MARGIN_MS else (script?.cut ?: 0.0) * beatMs - (enterMs - cueMs) - RELEASE_MARGIN_MS
+            if (now >= wait) { incomingHeld = false; b.playWhenReady = a.playWhenReady }
+        } else if (loop != null && !loopFilled && ringIn != null && ringIn.written >= p.startIncoming + (loop.loopBeats * beatMs * p.speedIncoming + LOOP_SPARE_MS) * ringIn.rate / 1000.0) {
+            loopFilled = true
+            if (now < loop.to * beatMs - 2 * RELEASE_MARGIN_MS) { incomingHeld = true; b.playWhenReady = false }
+        }
     }
 
     /** Waits for the seek of the cue to reach the ring, then gives the mixer the plan with the entry at its new frame. */
@@ -890,17 +984,15 @@ val measured = profiles[key]
         }
         if (incomingHeld && p != null && ringOut != null) {
             // The player decodes in real time, so it is let go a little more than the lead before the mix: the entry is in the ring when the mix reads it.
-            val toStart = (p.startOutgoing - DjMix.mixer.position(outSlot)) / ringOut.rate * 1000.0
-            if (toStart <= (enterMs - cueMs) + RELEASE_MARGIN_MS) {
-                incomingHeld = false
-                incoming?.playWhenReady = a.playWhenReady
-            }
+            feedIncoming(a, p, ringOut)
         }
         if (DjMix.mixer.mixing) { state = State.MIXING; return }
         if (a.duration - a.currentPosition < 2_000) abort("missed")
     }
 
     private fun mixing() {
+        val from = outgoing; val p = plan; val ring = DjMix.streams[outSlot].ring
+        if (!swapped && from != null && p != null && ring != null) feedIncoming(from, p, ring)
         if (!swapped && DjMix.mixer.progress >= (plan?.swap ?: 0.5)) swap()
         if (DjMix.mixer.finishedSeq != finishedBase) finish()
     }
@@ -953,6 +1045,10 @@ val measured = profiles[key]
                 }
             }
         }
+        plan?.let { p ->
+            lastRecipe = p.recipe; sinceSpin = if (p.recipe == io.github.lnrdo.mytidal.core.dj.Recipe.BACKSPIN) 0 else sinceSpin + 1
+            if (djai) lastMix = LastMix(p.recipe, host.titleOf(a.currentMediaItem), nextTitle, decision?.match)
+        }
         DjMix.sessionSlot = inSlot
         syncQueue(a, b)
         host.adopt(b)
@@ -968,6 +1064,7 @@ val measured = profiles[key]
         DjMix.mixer.setSource(outSlot, null)
         DjMix.streams[outSlot].clear()
         analyzers[outSlot].stop()
+        io.github.lnrdo.mytidal.stems.StemSwitch.rides.clear(); script = null; cuesOut = emptyList(); cuesIn = emptyList()
         outgoing = null; incoming = null; plan = null; decision = null; swapped = false
         incomingHeld = false; pending = null; planBpmIn = null; planKeyIn = null
         attempted = null
@@ -993,12 +1090,97 @@ val measured = profiles[key]
             DjMix.mixer.setSource(inSlot, null); DjMix.streams[inSlot].clear(); analyzers[inSlot].stop()
             attempted = itemId
         }
+        io.github.lnrdo.mytidal.stems.StemSwitch.rides.clear(); script = null; cuesOut = emptyList(); cuesIn = emptyList()
         outgoing = null; incoming = null; plan = null; decision = null; swapped = false
         incomingHeld = false; pending = null; planBpmIn = null; planKeyIn = null
         state = if (state == State.OFF) State.OFF else State.IDLE
     }
 
+    /** Does what the listener asks with the song that plays. A transition that is prepared or runs is ended first, and planned again when the song goes on as usual. */
+    fun act(action: DeckAction) {
+        val p = host.player
+        if (state != State.OFF && state != State.IDLE && action !is DeckAction.Release) { abort("by hand"); attempted = null }
+        val slot = DjMix.sessionSlot
+        val id = p.currentMediaItem?.mediaId
+        val heard = DjMix.msOf(slot, id, DjMix.mixer.position(slot)).takeIf { DjMix.routing } ?: p.currentPosition.toDouble()
+        val grid = DjMix.songGrid.value?.takeIf { it.song == id }
+        when (action) {
+            is DeckAction.Cue -> jump(p, action.atMs.toDouble(), keepTime = false)
+            is DeckAction.Beats -> if (grid != null) jump(p, heard + action.count * grid.periodMs, keepTime = true)
+            is DeckAction.Loop -> if (DjMix.loop.value?.let { !it.roll && it.beats == action.beats } == true) release(p) else if (grid != null) startLoop(grid, heard, action.beats, roll = false)
+            is DeckAction.Roll -> if (grid != null) startLoop(grid, heard, action.beats, roll = true)
+            DeckAction.Release -> release(p)
+        }
+        publish()
+    }
+
+    private fun jump(p: ExoPlayer, ms: Double, keepTime: Boolean) {
+        val slot = DjMix.sessionSlot
+        val last = p.duration.takeIf { it != C.TIME_UNSET }?.let { it - 500L } ?: Long.MAX_VALUE
+        if (keepTime && (ms < 0 || ms > last)) return
+        DjMix.loop.value = null
+        if (DjMix.routing) DjMix.streams[slot].ring?.let { ring -> DjMix.mixer.endLoop(slot, false); DjMix.mixer.rejoin(slot, ring.discontinuity, keepTime) }
+        seekSelf(p, ms.toLong().coerceIn(0L, last.coerceAtLeast(0L)))
+    }
+
+    private fun seekSelf(p: ExoPlayer, ms: Long) { ownSeek = true; try { p.seekTo(ms) } finally { ownSeek = false } }
+
+    private fun startLoop(grid: SongGrid, heard: Double, beats: Double, roll: Boolean) {
+        val slot = DjMix.sessionSlot
+        val ring = DjMix.streams[slot].ring ?: return
+        if (!DjMix.routing) return
+        // A loop that is made longer or shorter keeps its start.
+        if (DjMix.loop.value == null) { loopStartMs = grid.before(heard); loopBase = ring.written }
+        val position = DjMix.mixer.position(slot)
+        val start = position + (loopStartMs - heard) * ring.rate / 1000.0
+        val length = beats * grid.periodMs * ring.rate / 1000.0
+        if (length > MAX_LOOP_SECONDS * ring.rate || start < ring.oldest()) return
+        DjMix.mixer.setLoop(slot, start, length)
+        DjMix.loop.value = DeckLoop(beats, roll)
+    }
+
+    /** Lets a loop go. A roll goes on where the song would be; any other loop goes on from its end, and the player is brought back to there. */
+    private fun release(p: ExoPlayer) {
+        val loop = DjMix.loop.value ?: return
+        val slot = DjMix.sessionSlot
+        if (loop.roll) { DjMix.loop.value = null; DjMix.mixer.endLoop(slot, true); return }
+        val heard = DjMix.msOf(slot, p.currentMediaItem?.mediaId, DjMix.mixer.position(slot))
+        if (heard == null) { dropLoop(); return }
+        jump(p, heard, keepTime = true)
+    }
+
+    private fun dropLoop() {
+        if (DjMix.loop.value == null) return
+        DjMix.loop.value = null
+        DjMix.mixer.endLoop(DjMix.sessionSlot, false)
+    }
+
+    /** The player runs on while a loop plays. Before the loop leaves the ring, or the song ends, the player is sent back to the start of the loop, which goes on. */
+    private fun watchLoop(p: ExoPlayer) {
+        val slot = DjMix.sessionSlot
+        val ring = DjMix.streams[slot].ring ?: return
+        if (ring.written - loopBase < LOOP_ROOM_SECONDS * ring.rate && p.duration - p.currentPosition > 4_000) return
+        if (DjMix.loop.value?.roll == true) { release(p); return }
+        DjMix.mixer.rejoin(slot, ring.discontinuity, keepTime = false, keepLoop = true)
+        loopBase = ring.written
+        seekSelf(p, loopStartMs.toLong().coerceAtLeast(0L))
+    }
+
+    private fun publishGrid() {
+        val id = host.player.currentMediaItem?.mediaId
+        val kept = DjMix.songGrid.value
+        if (kept != null && kept.song != id) DjMix.songGrid.value = null
+        // While it loops, and just after a jump, the analysis has too little to go by: the beats that were found before are still right.
+        if (id == null || !DjMix.routing || DjMix.loop.value != null) return
+        val slot = DjMix.sessionSlot
+        val beat = analyzers[slot].beat ?: return
+        if (beat.confidence < MixPlanner.MIN_CONFIDENCE) return
+        val anchor = DjMix.msOf(slot, id, beat.anchorSample) ?: return
+        DjMix.songGrid.value = SongGrid(id, anchor, beat.periodSamples * 1000.0 / analyzers[slot].rate, beat.beatsPerBar)
+    }
+
     private fun publish() {
+        publishGrid()
         val p = plan
         val rate = DjMix.streams[outSlot].ring?.rate ?: 44_100
         val idle = state == State.IDLE
@@ -1029,6 +1211,8 @@ val measured = profiles[key]
                 ((1f - DjMix.mixer.progress) * (p.lengthOut * 1000L / DjMix.OUT_RATE)).toLong().coerceAtLeast(0) else 0L,
             running = host.player.playWhenReady && (host.player.isPlaying || incoming?.isPlaying == true),
             nextTitle = if (idle) null else nextTitle, album = albumNow, effects = if (state == State.READY || state == State.MIXING) planEffects else "",
+            recipe = p?.recipe.takeIf { djai }, steps = if (djai) script?.steps.orEmpty() else emptyList(), step = if (state == State.MIXING) stepNow() else null,
+            tempoScore = d?.tempoScore, energyScore = d?.energyScore, genreScore = d?.genreScore, cuesOut = cuesOut, cuesIn = cuesIn, last = lastMix,
             changed = changedTitle, changedMatch = changedMatch, scouted = scouted, scoutTotal = scoutTotal,
             genreOut = host.player.currentMediaItem?.mediaId?.let { genreOf(it, null) }, idOut = host.player.currentMediaItem?.mediaId,
             idIn = if (idle) host.player.let { pl -> pl.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let { pl.getMediaItemAt(it).mediaId } } else incoming?.currentMediaItem?.mediaId,
@@ -1036,7 +1220,18 @@ val measured = profiles[key]
                 else incoming?.currentMediaItem?.mediaId?.let { genreOf(it, null) },
         ))
     }
+    /** The step to tell of now: of those that run, the one that began last, and the plain blend only when nothing else does. */
+    private fun stepNow(): io.github.lnrdo.mytidal.core.dj.MixStep? {
+        val s = script ?: return null
+        val beat = DjMix.mixer.progress * s.beats
+        return s.steps.filter { beat >= it.from && beat < maxOf(it.to, it.from + 1) }.maxByOrNull { it.from + if (it.move == io.github.lnrdo.mytidal.core.dj.MixMove.BLEND || it.move == io.github.lnrdo.mytidal.core.dj.MixMove.LEAVE) -1000.0 else 0.0 }
+    }
+
     private companion object {
+        /** The longest loop, how much is decoded during a loop before the player is sent back, and what is decoded past a loop on the song that comes in. */
+        const val MAX_LOOP_SECONDS = 17.0
+        const val LOOP_ROOM_SECONDS = 18L
+        const val LOOP_SPARE_MS = 1_500.0
         const val TICK_MS = 200L
         const val PREROLL_MS = 75_000L
         /** The cue sits this long before the entry, and the held player is let go this long, and the margin, before the mix. */

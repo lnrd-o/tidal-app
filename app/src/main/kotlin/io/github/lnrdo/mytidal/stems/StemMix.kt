@@ -23,6 +23,11 @@ object StemSwitch {
 
     /** For each player, the offset that it adds to the positions of the stream that it plays (the audio processors see the shifted ones). */
     val streamOffsets = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    /** The place at which each player started its stream: the song and the milliseconds. The tap of D'JAI takes it. */
+    val starts = java.util.concurrent.ConcurrentHashMap<Int, Pair<String, Double>>()
+
+    /** What a transition of D'JAI does with the stems of the song of each player. */
+    val rides = java.util.concurrent.ConcurrentHashMap<Int, io.github.lnrdo.mytidal.core.stems.StemRide>()
     @Volatile var enabled = false
     @Volatile var gains = floatArrayOf(1f, 1f, 1f, 1f)
         private set
@@ -139,12 +144,16 @@ class StemProcessor(private val slot: Int) : BaseAudioProcessor() {
             frame = position * rate / 1_000_000L
             lookAgain = minOf(lookAgain, frame)
             startUs = -1
+            song?.let { StemSwitch.starts[slot] = it to position / 1000.0 }
             Log.i("OpenTuneStems", "player $slot: $song from ${position / 1000} ms")
         }
         val bytes = if (encoding == C.ENCODING_PCM_16BIT) 2 else 4
         val frames = size / (2 * bytes)
         val blend = blender
-        val on = StemSwitch.enabled
+        val ms = frame * 1000.0 / rate
+        val ride = StemSwitch.rides[slot]?.takeIf { it.song == song && it.active(ms) }
+        val listener = StemSwitch.enabled
+        val on = listener || ride != null
         val out = replaceOutputBuffer(size)
         // While the mix fades out after it was turned off, it is still made.
         val stems = if (blend != null && (on || !blend.idle(on))) readerFor(frame) else null
@@ -156,7 +165,7 @@ class StemProcessor(private val slot: Int) : BaseAudioProcessor() {
         }
         // A failure in the mix must not stop the music: the song plays as it is then.
         val mixed = stems != null && blend != null && runCatching {
-            for (s in 0 until 4) levels[s] = StemSwitch.target(s)
+            for (s in 0 until 4) levels[s] = (if (listener) StemSwitch.target(s) else 1f) * (ride?.level(s, ms) ?: 1f)
             blend.process(mix, frames, frame, stems, levels, on)
         }.onFailure { Log.w("OpenTuneStems", "the stems mix failed", it); reader?.close(); reader = null; blend.reset(); lookAgain = frame + rate * 30L }.isSuccess
         if (!mixed) {

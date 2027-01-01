@@ -58,6 +58,8 @@ fun DjaiPage(state: AppState, vm: MainViewModel) {
         item { SwitchRow(OpenTuneIcons.Djai, stringResource(R.string.settings_djai), settings.djai, { value -> vm.settings { it.copy(djai = value) } }, stringResource(R.string.settings_djai_text)) }
 
         item { SectionTitle(stringResource(R.string.djcfg_section_transitions)) }
+        item { SwitchRow(OpenTuneIcons.Djai, stringResource(R.string.djcfg_recipes), settings.djRecipes, { value -> vm.settings { it.copy(djRecipes = value) } }, stringResource(R.string.djcfg_recipes_text)) }
+        item { SwitchRow(OpenTuneIcons.Mic, stringResource(R.string.djcfg_voices), settings.djVoices, { value -> vm.settings { it.copy(djVoices = value) } }, stringResource(R.string.djcfg_voices_text)) }
         item { SwitchRow(OpenTuneIcons.Tune, stringResource(R.string.djcfg_filters), settings.djFilters, { value -> vm.settings { it.copy(djFilters = value) } }, stringResource(R.string.djcfg_filters_text)) }
         item { SwitchRow(OpenTuneIcons.Tune, stringResource(R.string.djcfg_cues), settings.djCues, { value -> vm.settings { it.copy(djCues = value) } }, stringResource(R.string.djcfg_cues_text)) }
 

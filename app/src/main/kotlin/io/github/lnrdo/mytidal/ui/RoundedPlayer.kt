@@ -304,7 +304,8 @@ private fun RoundedPlayerBody(
 
     if (path) SignalPathSheet(state.playback.quality, track, state.playback.playing, accent = accent, onSpectrum = { path = false; spectrum = true },
         elzar = state.settings.takeIf { it.elzar }?.let { Triple(it.elzarGlue, it.elzarTape, it.elzarVinyl) }) { path = false }
-    if (djSheet) DjaiSheet(state.settings.djai, state.settings.djNeural, track.id, cues, state.playback.duration, { value -> vm.settings { it.copy(djai = value) } }) { djSheet = false }
+    if (djSheet) DjaiSheet(state.settings.djai, state.settings.djNeural, track.id, cues, state.playback.duration, { value -> vm.settings { it.copy(djai = value) } }, vm,
+        remember(state.lyrics, track.id) { state.lyrics?.takeIf { it.synced && state.lyricsTrackId == track.id }?.let { io.github.lnrdo.mytidal.core.dj.VocalMap.of(it.lines)?.firstMs } }) { djSheet = false }
     if (spectrum) SpectrumScreen(state, accent, onStyle = { next -> vm.settings { it.copy(spectrumStyle = next.id) } }) { spectrum = false }
     if (stemsOpen) StemsSheet(track, state, vm) { stemsOpen = false }
     if (spatialOpen) SpatialSheet(state, vm) { spatialOpen = false }
@@ -467,11 +468,12 @@ private fun NowLine(state: AppState, onLyrics: () -> Unit, onDj: () -> Unit, onQ
     val djPhase by remember(djai) { derivedStateOf { if (!djai) DjPhase.OFF else djState.value.phase } }
     val djSeconds by remember { derivedStateOf { (djState.value.startsInMs + 999) / 1000 } }
     val djNext by remember { derivedStateOf { djState.value.nextTitle } }
+    val djStep by remember { derivedStateOf { djState.value.step } }
     val next = state.playback.queue.getOrNull(state.playback.nextIndex)
     val mixSoon = djPhase == DjPhase.PLANNED && djSeconds in 1..60
     val mixing = djPhase == DjPhase.MIXING
     val (text, kind) = when {
-        mixing -> (djNext?.let { stringResource(R.string.rounded_dj_mixing, it) } ?: stringResource(R.string.rounded_dj_mixing_plain)) to 2
+        mixing -> (djStep?.let { stepWords(it) } ?: djNext?.let { stringResource(R.string.rounded_dj_mixing, it) } ?: stringResource(R.string.rounded_dj_mixing_plain)) to 2
         mixSoon -> (djNext?.let { stringResource(R.string.rounded_dj_mix_in, formatDuration(djSeconds * 1000), it) } ?: stringResource(R.string.rounded_dj_mix_in_plain, formatDuration(djSeconds * 1000))) to 2
         line != null -> line to 1
         next != null -> stringResource(R.string.rounded_up_next, next.title) to 3

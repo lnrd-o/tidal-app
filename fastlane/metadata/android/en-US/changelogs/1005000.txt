@@ -1,0 +1,1 @@
+- A live window of what D'JAI does: the way of mixing and the step that runs now in words, both songs with their volume, bass, filters, loops and cues, and what comes next. It is drawn from the same steps that the mixer runs. Before a mix it says why the song was chosen, and after it what the mix was.

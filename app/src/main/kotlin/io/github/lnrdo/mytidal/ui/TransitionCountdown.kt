@@ -65,7 +65,7 @@ fun TransitionCountdown(modifier: Modifier = Modifier) {
             val seconds = (left + 999) / 1000
             // Paused, the time stands and is dimmed, so that it reads as held rather than stuck.
             Text("%d:%02d".format(seconds / 60, seconds % 60), fontFamily = AppFonts.mono, fontSize = 34.sp, fontWeight = FontWeight.Medium, color = if (ui.running) Color.White else Color.White.copy(alpha = .5f))
-            ui.nextTitle?.takeIf { planned }?.let {
+            (ui.nextTitle?.takeIf { planned } ?: ui.step?.takeIf { mixing }?.let { stepWords(it) })?.let {
                 Text(it, fontFamily = AppFonts.body, fontSize = 11.sp, color = Color.White.copy(alpha = .75f), maxLines = 1, modifier = Modifier.padding(top = 2.dp))
             }
         }

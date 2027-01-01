@@ -151,11 +151,12 @@ private fun DjCard(p: PlayerParts, modifier: Modifier) {
     val phase by remember(on) { derivedStateOf { if (on) ui.value.phase else DjPhase.OFF } }
     val seconds by remember { derivedStateOf { (ui.value.startsInMs + 999) / 1000 } }
     val next by remember { derivedStateOf { ui.value.nextTitle } }
+    val step by remember { derivedStateOf { ui.value.step } }
     val text = when (phase) {
         DjPhase.OFF -> stringResource(R.string.cards_dj_off)
         DjPhase.WAITING, DjPhase.READING -> stringResource(R.string.cards_dj_listening)
         DjPhase.PLANNED -> next?.let { stringResource(R.string.rounded_dj_mix_in, formatDuration(seconds * 1000), it) } ?: stringResource(R.string.rounded_dj_mix_in_plain, formatDuration(seconds * 1000))
-        DjPhase.MIXING -> next?.let { stringResource(R.string.rounded_dj_mixing, it) } ?: stringResource(R.string.rounded_dj_mixing_plain)
+        DjPhase.MIXING -> step?.let { stepWords(it) } ?: next?.let { stringResource(R.string.rounded_dj_mixing, it) } ?: stringResource(R.string.rounded_dj_mixing_plain)
     }
     SmallCard(modifier, stringResource(R.string.djai_name), text, p.onDj) { DjaiMark(18.dp, live = on, playing = p.state.playback.playing, tint = MaterialTheme.colorScheme.primary) }
 }

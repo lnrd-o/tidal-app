@@ -124,6 +124,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }.getOrDefault(emptyList())
     }
 
+    /** The listener's own cues of a song. They are kept on the nearest beat when the song plays and its beats are known. */
+    suspend fun hotCuesOf(id: String): List<io.github.lnrdo.mytidal.core.dj.HotCue> = withContext(Dispatchers.IO) { runCatching { app.library.hotCues(id) }.getOrDefault(emptyList()) }
+    fun keepHotCue(id: String, cue: io.github.lnrdo.mytidal.core.dj.HotCue, snap: Boolean) {
+        val at = if (snap) DjMix.songGrid.value?.takeIf { it.song == id }?.snap(cue.atMs) ?: cue.atMs else cue.atMs
+        viewModelScope.launch(Dispatchers.IO) { runCatching { app.library.saveHotCue(id, cue.copy(atMs = at)) } }
+    }
+    fun dropHotCue(id: String, slot: Int) { viewModelScope.launch(Dispatchers.IO) { runCatching { app.library.deleteHotCue(id, slot) } } }
+    fun deck(action: io.github.lnrdo.mytidal.playback.dj.DeckAction) { DjMix.actions.tryEmit(action) }
+
     /** The bytes held by the cache of listened songs. */
     suspend fun cacheBytes(): Long = withContext(Dispatchers.IO) { app.sources.cacheBytes() }
 
@@ -203,7 +212,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             while (true) {
                 delay(500)
                 controller?.let { player ->
-                    clock.value = player.currentPosition.coerceAtLeast(0)
+                    clock.value = (DjMix.loopPositionMs() ?: player.currentPosition).coerceAtLeast(0)
                     bufferClock.value = player.bufferedPosition.coerceAtLeast(0)
                     // The whole screen reads this state, so it is written only when the quality or the length changed.
                     val current = ui.value.playback

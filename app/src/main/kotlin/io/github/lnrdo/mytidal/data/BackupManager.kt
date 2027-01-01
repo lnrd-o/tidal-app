@@ -35,6 +35,11 @@ class BackupManager(private val app: OpenTuneApp) {
                     put(JSONObject().put("title", playlist.title).put("tracks", JSONArray(tracks.map(JsonCodec::encodeTrack))))
                 }
             })
+            put("hotCues", JSONObject().apply {
+                app.library.allHotCues().forEach { (id, cues) ->
+                    if (!id.startsWith("local:")) put(id, JSONArray(cues.map { JSONObject().put("slot", it.slot).put("atMs", it.atMs).put("name", it.name).put("mark", it.mark) }))
+                }
+            })
             put("plays", JSONArray().apply {
                 app.library.exportPlays().filterNot { it.track.isFile }.forEach {
                     put(JSONObject().put("track", JsonCodec.encodeTrack(it.track)).put("playedAt", it.playedAt).put("listenedMs", it.listenedMs))
@@ -74,6 +79,17 @@ class BackupManager(private val app: OpenTuneApp) {
                     if (track.id !in present) app.library.addToPlaylist(playlist.id, track)
                 }
                 playlists++
+            }
+        }
+        // A cue that is here already stays: the backup only fills the empty slots.
+        json.optJSONObject("hotCues")?.let { songs ->
+            for (id in songs.keys()) {
+                val cues = songs.optJSONArray(id) ?: continue
+                for (i in 0 until cues.length()) cues.optJSONObject(i)?.let { c ->
+                    val slot = c.optInt("slot", -1)
+                    if (slot in 0 until io.github.lnrdo.mytidal.core.dj.HotCues.SLOTS && c.optLong("atMs", -1) >= 0)
+                        app.library.saveHotCue(id, io.github.lnrdo.mytidal.core.dj.HotCue(slot, c.getLong("atMs"), c.optString("name").take(24), c.optInt("mark", slot)), replace = false)
+                }
             }
         }
         val plays = json.optJSONArray("plays")?.let { array ->

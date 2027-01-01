@@ -15,7 +15,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-class LibraryStore(context: Context, databaseName: String = "library.db") : SQLiteOpenHelper(context, databaseName, null, 9) {
+class LibraryStore(context: Context, databaseName: String = "library.db") : SQLiteOpenHelper(context, databaseName, null, 10) {
     private val revision = MutableStateFlow(0L)
     val changes = revision.asStateFlow()
     private val cueRevision = MutableStateFlow(0L)
@@ -33,6 +33,7 @@ class LibraryStore(context: Context, databaseName: String = "library.db") : SQLi
         createRepeatTables(db)
         createDownloadFileTables(db)
         createCueTables(db)
+        createHotCueTables(db)
     }
     override fun onConfigure(db: SQLiteDatabase) { db.setForeignKeyConstraintsEnabled(true); db.enableWriteAheadLogging() }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -66,6 +67,7 @@ class LibraryStore(context: Context, databaseName: String = "library.db") : SQLi
             db.execSQL("DROP TABLE cue_points")
             createCueTables(db)
         }
+        if (oldVersion < 10) createHotCueTables(db)
     }
 
     /** A file on the device is known by the document it came from. [version] says how it was read, [direct] says that the listener added it by hand. */
@@ -74,6 +76,30 @@ class LibraryStore(context: Context, databaseName: String = "library.db") : SQLi
     private fun createCueTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE cue_points (track_id TEXT NOT NULL, at_ms INTEGER NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(track_id, at_ms, kind))")
     }
+
+    /** The cues of the listener, apart from those that D'JAI finds: a song that is analysed again keeps them. */
+    private fun createHotCueTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE hot_cues (track_id TEXT NOT NULL, slot INTEGER NOT NULL, at_ms INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', mark INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(track_id, slot))")
+    }
+
+    @Synchronized fun hotCues(trackId: String): List<io.github.lnrdo.mytidal.core.dj.HotCue> = readableDatabase.rawQuery(
+        "SELECT slot, at_ms, name, mark FROM hot_cues WHERE track_id=? ORDER BY slot", arrayOf(trackId)).use { c -> buildList { while (c.moveToNext()) add(io.github.lnrdo.mytidal.core.dj.HotCue(c.getInt(0), c.getLong(1), c.getString(2), c.getInt(3))) } }
+
+    /** All the cues of the listener, by song, for the backup. */
+    @Synchronized fun allHotCues(): Map<String, List<io.github.lnrdo.mytidal.core.dj.HotCue>> = readableDatabase.rawQuery("SELECT track_id, slot, at_ms, name, mark FROM hot_cues ORDER BY track_id, slot", null).use { c ->
+        val all = LinkedHashMap<String, MutableList<io.github.lnrdo.mytidal.core.dj.HotCue>>()
+        while (c.moveToNext()) all.getOrPut(c.getString(0)) { ArrayList() }.add(io.github.lnrdo.mytidal.core.dj.HotCue(c.getInt(1), c.getLong(2), c.getString(3), c.getInt(4)))
+        all
+    }
+
+    /** Keeps a cue in its slot. With [replace] off, a slot that is taken stays as it is. */
+    @Synchronized fun saveHotCue(trackId: String, cue: io.github.lnrdo.mytidal.core.dj.HotCue, replace: Boolean = true) {
+        writableDatabase.insertWithOnConflict("hot_cues", null, ContentValues().apply { put("track_id", trackId); put("slot", cue.slot); put("at_ms", cue.atMs); put("name", cue.name); put("mark", cue.mark) },
+            if (replace) SQLiteDatabase.CONFLICT_REPLACE else SQLiteDatabase.CONFLICT_IGNORE)
+        cueRevision.value++
+    }
+
+    @Synchronized fun deleteHotCue(trackId: String, slot: Int) { writableDatabase.delete("hot_cues", "track_id=? AND slot=?", arrayOf(trackId, slot.toString())); cueRevision.value++ }
 
     /** Removes the cue points of all songs. */
     @Synchronized fun clearCues() { writableDatabase.delete("cue_points", null, null); cueRevision.value++ }

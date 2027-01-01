@@ -41,6 +41,9 @@ data class MixPlan(
     val dropEntry: Boolean = false,
     /** An echo that washes the outgoing track out, for a soft transition, or null. */
     val echo: EchoPlan? = null,
+    /** The way of mixing, and its steps. Without steps the mix is the plain one. See [MixScript]. */
+    val recipe: Recipe = if (kind == MixKind.BEAT) Recipe.BASS_SWAP else Recipe.BLEND,
+    val steps: List<MixStep> = emptyList(),
 ) {
     val beats: Int get() = blendBeats + tailBeats
 }
@@ -106,7 +109,11 @@ object MixCurves {
     }
 
     /** The cutoff of the high-pass on the outgoing track, in hertz. */
-    fun highpassHz(u: Double, swap: Double): Double = HIGH_START_HZ * Math.pow(HIGH_END_HZ / HIGH_START_HZ, highpassClosed(u, swap))
+    fun highpassHz(u: Double, swap: Double): Double = highpassAt(highpassClosed(u, swap))
+
+    /** The cutoffs of the two filters for how far they have moved. */
+    fun highpassAt(closed: Double) = HIGH_START_HZ * Math.pow(HIGH_END_HZ / HIGH_START_HZ, closed)
+    fun lowpassAt(open: Double) = LOW_START_HZ * Math.pow(LOW_END_HZ / LOW_START_HZ, open)
 
     /**
      * The tempo factor of the incoming track: its matched value while the outgoing track can still be heard, then easing back to its own tempo over the end of
@@ -136,15 +143,17 @@ class TrackSummary(
     val swing: Double? = null,
     /** The genre of the song, or null when it is not known. See [MusicGenre]. */
     val genre: MusicGenre? = null,
+    /** How sure the genre is, from 0 to 1: a doubtful one counts less. */
+    val genreSure: Double = 1.0,
 ) {
     /** The same song without its groove, for when the listener turned the matching of grooves off. */
-    fun withoutSwing() = if (swing == null) this else TrackSummary(beat, camelot, energy, origin, cues, null, genre)
+    fun withoutSwing() = if (swing == null) this else TrackSummary(beat, camelot, energy, origin, cues, null, genre, genreSure)
 
     /** The same song with another beat grid, for a mix at half or double time. */
-    fun withBeat(grid: BeatAnalysis?) = TrackSummary(grid, camelot, energy, origin, cues, swing, genre)
+    fun withBeat(grid: BeatAnalysis?) = TrackSummary(grid, camelot, energy, origin, cues, swing, genre, genreSure)
 
     /** The same song with its family of style. */
-    fun withGenre(genre: MusicGenre?) = TrackSummary(beat, camelot, energy, origin, cues, swing, genre)
+    fun withGenre(genre: MusicGenre?, sure: Double = 1.0) = TrackSummary(beat, camelot, energy, origin, cues, swing, genre, sure)
 }
 
 class MixDecision(
@@ -168,6 +177,8 @@ class MixDecision(
      * time. A song at 170 meets one at 85 this way, beat on beat.
      */
     val gridFactor: Double = 1.0,
+    /** How much the styles may count, from 0 to 1: as sure as the less sure of the two. */
+    val genreSure: Double = 1.0,
 ) {
     /**
      * How well the two tracks go together, from 0 to 1: tempo 40 percent, key 30 percent, energy 30 percent. When the grooves of both are known they
@@ -176,7 +187,7 @@ class MixDecision(
     val match: Double get() {
         val sound = if (grooveScore == null) 0.4 * tempoScore + 0.3 * keyScore + 0.3 * energyScore
             else 0.35 * tempoScore + 0.25 * keyScore + 0.25 * energyScore + 0.15 * grooveScore
-        return if (genreScore == null) sound else 0.88 * sound + 0.12 * genreScore
+        return if (genreScore == null) sound else (0.12 * genreSure).let { w -> (1 - w) * sound + w * genreScore }
     }
 }
 
@@ -216,10 +227,10 @@ object MixPlanner {
      * the candidate with the best match takes its place, even if no candidate reaches [MIN_MATCH], as long as it is clearly better.
      * Returns null when there is nothing to choose from.
      */
-    fun choose(outgoing: TrackSummary, rateOutgoing: Int, candidates: List<Candidate>, nextIndex: Int, arc: EnergyArc? = null, minMatch: Double = MIN_MATCH, beatFirst: Boolean = true): Candidate? {
+    fun choose(outgoing: TrackSummary, rateOutgoing: Int, candidates: List<Candidate>, nextIndex: Int, arc: EnergyArc? = null, minMatch: Double = MIN_MATCH, beatFirst: Boolean = true, rising: Boolean = false): Candidate? {
         // A guess counts for less than a measure, so that a song that is only guessed to go well cannot hold the place of one that is known to.
         val scored = candidates.map { c ->
-            val d = decide(outgoing, c.summary, rateOutgoing, c.rate)
+            val d = decide(outgoing, c.summary, rateOutgoing, c.rate, rising)
             val match = d.match - (if (c.verified) 0.0 else GUESS_PENALTY)
             Scored(c, match, match + rankBonus(d.kind, beatFirst))
         }
@@ -254,11 +265,12 @@ object MixPlanner {
     const val BEAT_BONUS = 0.25
     fun rankBonus(kind: MixKind, beatFirst: Boolean) = if (beatFirst && kind == MixKind.BEAT) BEAT_BONUS else 0.0
 
-    /** Decides how to mix: matching the beats when both tracks have a clear grid, their tempos are within 6 percent and their energies are close. */
-    fun decide(outgoing: TrackSummary, incoming: TrackSummary, rateOutgoing: Int, rateIncoming: Int): MixDecision {
+    /** Decides how to mix: matching the beats when both tracks have a clear grid, their tempos are within 6 percent and their energies are close. [rising] says that the set climbs. */
+    fun decide(outgoing: TrackSummary, incoming: TrackSummary, rateOutgoing: Int, rateIncoming: Int, rising: Boolean = false): MixDecision {
         val a = outgoing.beat; val b = incoming.beat
-        val key = Camelot.compatibility(outgoing.camelot, incoming.camelot)
         val eo = outgoing.energy; val ei = incoming.energy
+        val key = Camelot.compatibility(outgoing.camelot, incoming.camelot, rising && eo != null && ei != null && ei >= eo)
+        val sure = min(outgoing.genreSure, incoming.genreSure).coerceIn(0.0, 1.0)
         val gap = if (eo != null && ei != null) abs(eo - ei) else null
         val energyScore = if (gap == null) 0.5 else (1.0 - gap / 6.0).coerceIn(0.0, 1.0)
         // A straight groove and a swung one clash even at the same tempo.
@@ -285,7 +297,7 @@ object MixPlanner {
             if (abs(speed - 1.0) <= MAX_TEMPO_CHANGE && (gap == null || gap <= MAX_ENERGY_GAP) && (swingGap == null || swingGap <= GROOVE_CLASH)) {
                 // Two worlds of style layered for a long time sound muddy: a jump between families gets the short blend.
                 val long = (gap == null || gap <= LONG_BLEND_GAP) && (swingGap == null || swingGap <= GROOVE_LONG) && factor == 1.0 && (genre == null || genre >= LONG_GENRE)
-                return MixDecision(MixKind.BEAT, speed, key, a.bpm, b.bpm, eo, ei, energyScore, tempoScore, if (long) 32 else 16, groove, genre, factor)
+                return MixDecision(MixKind.BEAT, speed, key, a.bpm, b.bpm, eo, ei, energyScore, tempoScore, if (long) 32 else 16, groove, genre, factor, sure)
             }
         }
         // No match on the beat. A song at a nearer tempo is still a better neighbour than a far one, so the score is not flat.
@@ -295,7 +307,7 @@ object MixPlanner {
             val nearest = minOf(abs(speed - 1.0), abs(speed / 2 - 1.0), abs(speed * 2 - 1.0))
             soft = 0.2 + 0.3 * (1.0 - nearest / 0.25).coerceIn(0.0, 1.0)
         }
-        return MixDecision(MixKind.SOFT, 1.0, key, a?.bpm, b?.bpm, eo, ei, energyScore, soft, 16, groove, genre)
+        return MixDecision(MixKind.SOFT, 1.0, key, a?.bpm, b?.bpm, eo, ei, energyScore, soft, 16, groove, genre, genreSure = sure)
     }
 }
 

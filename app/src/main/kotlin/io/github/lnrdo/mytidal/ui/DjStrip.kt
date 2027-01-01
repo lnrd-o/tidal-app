@@ -4,7 +4,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -12,21 +11,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.lnrdo.mytidal.R
-import io.github.lnrdo.mytidal.core.dj.MixCurves
 import io.github.lnrdo.mytidal.core.dj.MixKind
 import io.github.lnrdo.mytidal.core.dj.MixPlanner
 import io.github.lnrdo.mytidal.core.formatDuration
@@ -34,16 +28,8 @@ import io.github.lnrdo.mytidal.playback.dj.DjMix
 import io.github.lnrdo.mytidal.playback.dj.DjPhase
 import io.github.lnrdo.mytidal.playback.dj.DjUi
 import kotlin.math.abs
-import kotlin.math.floor
 
-private const val ROWS_PER_LANE = 4
-
-/**
- * The transition, drawn as two lanes of square cells: the outgoing track above and the incoming track below, each with its low, mid and high band.
- * A column is one beat. The brightness of a cell is the gain of that band at that moment, so the picture shows the bass staying out
- * until the swap, the mids and highs rising, and the outgoing track leaving. The fourth row of each lane is the filter: the low-pass that opens on the
- * incoming track, and the high-pass that closes in on the outgoing one. While the mix runs, a cursor moves across it.
- */
+/** The small window of D'JAI: what it is doing with the two songs, the picture of the transition ([MixWindow]), and after it what the last mix was. */
 @Composable
 fun DjStrip(modifier: Modifier = Modifier) {
     val ui by DjMix.ui.collectAsStateWithLifecycle()
@@ -54,7 +40,11 @@ fun DjStrip(modifier: Modifier = Modifier) {
         DjHeader(ui, tint)
         if (ui.phase != DjPhase.WAITING) {
             Spacer(Modifier.height(10.dp))
-            DjLanes(ui, tint)
+            if (ui.steps.isNotEmpty()) MixWindow(ui, tint)
+        } else ui.last?.let { last ->
+            val words = listOfNotNull(last.from, last.to).joinToString(" → ")
+            Text(stringResource(R.string.mix_last, recipeName(last.recipe), words) + (last.match?.let { " · %.0f%%".format(it * 100) } ?: ""), Modifier.padding(top = 8.dp), fontFamily = AppFonts.body, fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = .7f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -117,64 +107,6 @@ private fun DjHeader(ui: DjUi, tint: Color) {
         Text(stringResource(R.string.djai_match, "%.0f".format(match * 100)), Modifier.padding(top = 4.dp), fontFamily = AppFonts.body, fontSize = 11.sp, color = tint.copy(alpha = .55f))
     }
 }
-
-@Composable
-private fun DjLanes(ui: DjUi, tint: Color) {
-    val columns = ui.beats.coerceIn(8, 64)
-    var frame by remember { mutableIntStateOf(0) }
-    // The cursor needs a frame clock only while the mix runs. The canvas reads the value in its draw scope, so nothing recomposes.
-    LaunchedEffect(ui.phase) { if (ui.phase == DjPhase.MIXING) while (true) withFrameNanos { frame++ } }
-    val gains = remember { DoubleArray(6) }
-    val labelWidth = 22.dp
-    Row(Modifier.fillMaxWidth()) {
-        Column(Modifier.width(labelWidth).height(LANES_HEIGHT), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(stringResource(R.string.djai_lane_out), fontFamily = AppFonts.mono, fontSize = 11.sp, color = tint.copy(alpha = .55f))
-            Text(stringResource(R.string.djai_lane_in), fontFamily = AppFonts.mono, fontSize = 11.sp, color = tint.copy(alpha = .55f))
-        }
-        Column(Modifier.weight(1f)) {
-            Canvas(Modifier.fillMaxWidth().height(LANES_HEIGHT).testTag("djai-lanes")) {
-                frame // Redraws on each frame while the mix runs.
-                val running = ui.phase == DjPhase.MIXING
-                val progress = if (running) DjMix.mixer.progress.toDouble() else -1.0
-                val cursor = if (running) floor(progress * columns).toInt().coerceIn(0, columns - 1) else -1
-                val rows = ROWS_PER_LANE * 2
-                val gap = 1.5.dp.toPx()
-                val laneGap = 6.dp.toPx()
-                val pitch = size.width / columns
-                val cellW = pitch - gap
-                val cellH = (size.height - laneGap - gap * (rows - 2)) / rows
-                for (column in 0 until columns) {
-                    val u = (column + 0.5) / columns
-                    MixCurves.gains(u, ui.swap, gains)
-                    val past = column < cursor
-                    val fade = if (past) .45f else 1f
-                    for (row in 0 until rows) {
-                        val lane = row / ROWS_PER_LANE
-                        val band = row % ROWS_PER_LANE
-                        val y = row * (cellH + gap) + if (lane == 1) laneGap - gap else 0f
-                        val topLeft = Offset(column * pitch + gap / 2, y)
-                        if (band == ROWS_PER_LANE - 1) {
-                            // The filter row, outlined so that it reads apart from the bands: how far the filter has closed in on the sound.
-                            val amount = if (lane == 0) MixCurves.highpassClosed(u, ui.swap) else 1.0 - MixCurves.lowpassOpen(u, ui.swap)
-                            drawRect(tint.copy(alpha = (0.08f + 0.92f * amount.toFloat()) * fade), topLeft, Size(cellW, cellH), style = Stroke(width = 1.dp.toPx()))
-                        } else {
-                            // Rows run high to low inside a lane, as on a mixer: high at the top, low below it.
-                            val gain = gains[lane * 3 + (2 - band)].toFloat().coerceIn(0f, 1f)
-                            drawRect(tint.copy(alpha = (0.1f + 0.9f * gain) * fade), topLeft, Size(cellW, cellH))
-                        }
-                    }
-                }
-                if (cursor >= 0) drawRect(tint, Offset(cursor * pitch, 0f), Size(pitch, size.height), style = Stroke(width = 1.5.dp.toPx()))
-                val swapX = (columns * ui.swap).toFloat() * pitch
-                drawRect(tint.copy(alpha = .65f), Offset(swapX - .5.dp.toPx(), 0f), Size(1.dp.toPx(), size.height))
-            }
-            Text(stringResource(R.string.djai_swap), Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = TextAlign.Center,
-                fontFamily = AppFonts.mono, fontSize = 11.sp, letterSpacing = 1.sp, color = tint.copy(alpha = .55f))
-        }
-    }
-}
-
-private val LANES_HEIGHT = 92.dp
 
 private val Gold = Color(0xFFE3B341)
 private val Cyan = Color(0xFF22D3EE)

@@ -245,6 +245,8 @@ class PlaybackService : MediaLibraryService() {
         override fun cuesOf(id: String): List<io.github.lnrdo.mytidal.core.dj.Cue> =
             runCatching { app.library.cues(id).mapNotNull { (kind, at) -> runCatching { io.github.lnrdo.mytidal.core.dj.CueKind.valueOf(kind) }.getOrNull()?.let { io.github.lnrdo.mytidal.core.dj.Cue(it, at) } } }.getOrDefault(emptyList())
 
+        override fun hotCuesOf(id: String) = runCatching { app.library.hotCues(id) }.getOrDefault(emptyList())
+
         override fun saveCues(id: String, cues: List<io.github.lnrdo.mytidal.core.dj.Cue>) {
             scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.library.saveCues(id, cues.map { it.kind.name to it.atMs }) } }
         }
@@ -372,9 +374,10 @@ class PlaybackService : MediaLibraryService() {
         }
         scope.launch { app.settings.state.collect { applyStems(it); applySpatial(); io.github.lnrdo.mytidal.playback.usb.UsbDac.setEnabled(it.usbDriver); app.sources.setCacheLimit(it.cacheMb); updateButtons(); applyNormalization(); applyBitPerfect(); DjMix.mixer.setElZar(it.toElZarConfig())
             engine.configure(it.djai, it.crossfadeSeconds, it.elzar,
-                io.github.lnrdo.mytidal.playback.dj.DjOptions(roll = false, cues = it.djCues, echo = false, filters = it.djFilters, groove = it.djGroove,
+                io.github.lnrdo.mytidal.playback.dj.DjOptions(roll = false, recipes = it.djRecipes, voices = it.djVoices, cues = it.djCues, echo = false, filters = it.djFilters, groove = it.djGroove,
                     arc = it.djArc, minMatch = it.djMinMatch / 100.0, listenAhead = it.djListenAhead, revalidate = it.djRevalidate, beatFirst = it.djBeatFirst, neural = it.djNeural, genreAi = it.djGenreAi)); engine.setEnabled(it.djai || it.crossfadeSeconds > 0 || it.elzar) } }
         scope.launch { DjMix.preprocess.collect { preprocessor.add(it) } }
+        scope.launch { DjMix.actions.collect { runCatching { engine.act(it) }.onFailure { error -> android.util.Log.w("OpenTune", "D'JAI could not do it", error) } } }
         scope.launch {
             DjMix.forgetRequests.collect {
                 engine.forgetAll()

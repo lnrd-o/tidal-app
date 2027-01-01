@@ -37,6 +37,15 @@ class DjMixer(val outRate: Int = 48_000) {
         var fadeLeft = 0
         /** The stage of the roll that the deck is in, or -1 before it. */
         var rollStage = -1
+        /** The step of the transition whose loop the deck is in, or null. */
+        var step: MixStep? = null
+        /** The player of the deck was sent to another place ([rejoin]): until its new audio is there, the deck plays on from what it has. */
+        var joining = false
+        var joinMark = 0L
+        var joinKeepsTime = false
+        var joinKeepsLoop = false
+        var joinElapsed = 0.0
+        var joinLeft = 0
     }
 
     private val decks = arrayOf(Deck(), Deck())
@@ -69,6 +78,7 @@ class DjMixer(val outRate: Int = 48_000) {
     private val g1 = DoubleArray(6)
     private var plan: MixPlan? = null
     private var mixFrame = -1
+    private var script: MixScript? = null
 
     /** The deck that is heard when no transition runs. */
     @Volatile var primary = 0
@@ -102,7 +112,16 @@ class DjMixer(val outRate: Int = 48_000) {
     /** Ends the loop of [slot]. With [toShadow] the deck goes to where it would be without the loop, and without it to the next frame. */
     fun endLoop(slot: Int, toShadow: Boolean) = post { endLoop(decks[slot], toShadow) }
 
-    private fun clearLoops() { for (d in decks) { d.loopLen = 0.0; d.fadeLeft = 0; d.rollStage = -1 } }
+    /**
+     * Call this just before the player of [slot] is sent to another place. The deck plays on from the audio that it has until the new audio has come, and then
+     * goes over to it without a gap. [mark] is the last discontinuity of the ring before the jump. With [keepTime] the new audio is joined as far in as time has
+     * passed since, so that the beat goes on; without it, at its start. With [keepLoop] the new audio starts at the start of the loop that runs, which goes on in it.
+     */
+    fun rejoin(slot: Int, mark: Long, keepTime: Boolean, keepLoop: Boolean = false) = post {
+        decks[slot].run { joining = true; joinMark = mark; joinKeepsTime = keepTime; joinKeepsLoop = keepLoop; joinElapsed = 0.0; joinLeft = JOIN_SECONDS * outRate + (if (keepLoop) (loopLen * outRate / (ring?.rate ?: outRate)).toInt() else 0) }
+    }
+
+    private fun clearLoops() { for (d in decks) { d.loopLen = 0.0; d.fadeLeft = 0; d.rollStage = -1; d.step = null } }
 
     private fun clearEcho() { echo.reset(); echoTail = 0 }
 
@@ -150,6 +169,7 @@ class DjMixer(val outRate: Int = 48_000) {
             if (running != null && mixFrame >= 0) {
                 n = min(n, running.lengthOut - mixFrame)
                 n = min(n, framesToRollBoundary(running, n))
+                n = min(n, framesToEdge(running, n))
             }
             renderBlock(out, done * 2, n)
             done += n
@@ -159,6 +179,7 @@ class DjMixer(val outRate: Int = 48_000) {
     private fun startMix(p: MixPlan) {
         mixFrame = 0
         mixing = true
+        script = if (p.kind == MixKind.CROSSFADE) null else MixScript(p)
         sweepOut.reset(); sweepIn.reset()
         p.echo?.let { echo.reset(); echo.configure(it.delayFrames, it.feedback); echoTail = 0 }
         val b = decks[p.incoming]
@@ -172,7 +193,8 @@ class DjMixer(val outRate: Int = 48_000) {
     /** Keeps the deck attached to the current ring of its source and moves its position past flushes and overwritten frames. */
     private fun refresh(d: Deck): PcmRing? {
         val r = d.source?.ring()
-        if (r !== d.ring) { d.ring = r; if (r != null) { d.pos = r.discontinuity.toDouble(); d.starving = true } }
+        if (r !== d.ring) { d.joining = false; d.ring = r; if (r != null) { d.pos = r.discontinuity.toDouble(); d.starving = true } }
+        if (r != null && d.joining && join(d, r)) return r
         if (r != null) {
             if (r.discontinuity > d.pos) { d.pos = r.discontinuity.toDouble(); d.starving = true }
             val oldest = r.oldest()
@@ -181,8 +203,50 @@ class DjMixer(val outRate: Int = 48_000) {
         return r
     }
 
+    /** Returns true while the deck still plays the audio from before the jump, or has just gone over to the new one. */
+    private fun join(d: Deck, r: PcmRing): Boolean {
+        val fresh = r.discontinuity
+        // The jump has not reached the ring yet.
+        if (fresh <= d.joinMark) { if (d.joinLeft <= 0) d.joining = false; return false }
+        val loop = d.joinKeepsLoop && d.loopLen > 0.0
+        val into = if (loop) d.pos - d.loopStart else if (d.joinKeepsTime) d.joinElapsed else 0.0
+        val cushion = CUSHION_SECONDS * r.rate
+        if (r.written - fresh >= (if (loop) d.loopLen else into) + cushion) {
+            jump(d, fresh + into)
+            if (loop) { d.loopStart = fresh.toDouble(); d.loopEnd = fresh + d.loopLen; d.shadow = d.pos } else d.loopLen = 0.0
+            d.joining = false
+            return true
+        }
+        // What was decoded before the jump is still in the ring, up to where the new audio starts.
+        val left = (if (loop) Double.MAX_VALUE else fresh - d.pos) > 4 * BLOCK && d.pos > r.written - r.capacity + PcmRing.MARGIN
+        if (!left || d.joinLeft <= 0) { d.joining = false; return false }
+        return true
+    }
+
+    /** The frames until the next loop, spin or cut of the transition starts or ends, at most [n]. */
+    private fun framesToEdge(p: MixPlan, n: Int): Int {
+        val s = script ?: return n
+        for (edge in s.edges) { val at = Math.round(edge / s.beats * p.lengthOut).toInt(); if (at > mixFrame) return min(n, at - mixFrame) }
+        return n
+    }
+
+    /** Puts a deck in the loop that the transition has for it at [beat]. [origin] is the frame of the deck at the start of the transition, and [beatFrames] its beat. */
+    private fun applyLoop(d: Deck, incoming: Boolean, beat: Double, origin: Double, beatFrames: Double) {
+        val next = script?.loop(incoming, beat)
+        val old = d.step
+        if (next === old) return
+        d.step = next
+        if (next != null) { beginLoop(d, origin + next.anchor * beatFrames, next.loopBeats * beatFrames); return }
+        if (!incoming) endLoop(d, true)
+        else if (d.loopLen > 0.0) {
+            // The song goes on from the end of the loop, also when the last frame has just turned back to its start.
+            if (d.pos - d.loopStart < d.loopLen / 2) { d.pos += d.loopLen; d.fadeLeft = 0 }
+            d.loopLen = 0.0
+        }
+    }
+
     private fun ready(d: Deck, r: PcmRing, step: Double, n: Int): Boolean {
-        val avail = r.written - d.pos
+        val avail = (if (d.joining && r.discontinuity > d.joinMark && d.pos < r.discontinuity) r.discontinuity else r.written) - d.pos
         val need = n * step + 3.0
         return if (d.starving) avail >= need + CUSHION_SECONDS * r.rate else avail >= need
     }
@@ -270,7 +334,7 @@ class DjMixer(val outRate: Int = 48_000) {
         val ringA = refresh(first)
         val second = if (running) decks[p!!.incoming] else null
         val ringB = if (second != null) refresh(second) else null
-        val stepA = if (ringA != null) ringA.rate.toDouble() / outRate else 1.0
+        var stepA = if (ringA != null) ringA.rate.toDouble() / outRate else 1.0
         var u0 = 0.0; var u1 = 0.0; var speed = 1.0
         if (running) {
             val len = p!!.lengthOut.toDouble()
@@ -280,24 +344,35 @@ class DjMixer(val outRate: Int = 48_000) {
         val stepB = if (ringB != null) ringB.rate.toDouble() / outRate * speed else 1.0
 
         if (running && ringA != null) p!!.roll?.let { applyRoll(it, first) }
+        val moves = if (running) script else null
+        // Before a cut the song that comes in waits at its start.
+        var waits = false
+        if (moves != null) {
+            val beat = mixFrame * moves.beats / p!!.lengthOut + 1e-6
+            val beatOut = p.lengthOut / moves.beats / outRate
+            if (ringA != null) applyLoop(first, false, beat, p.startOutgoing, beatOut * ringA.rate)
+            if (ringB != null) applyLoop(second!!, true, beat, p.startIncoming, beatOut * ringB.rate * p.speedIncoming)
+            waits = moves.cut?.let { beat < it } == true
+            stepA *= moves.rate(beat + n / 2.0 * moves.beats / p.lengthOut)
+        }
         var okA = ringA != null && !hold && ready(first, ringA, stepA, n)
         var okB = true
         if (running) {
-            okB = ringB != null && !hold && ready(second!!, ringB, stepB, n)
+            okB = ringB != null && !hold && (waits || ready(second!!, ringB, stepB, n))
             if (!(okA && okB)) { okA = false; okB = false }
         }
         if (okA) { first.starving = false; fetch(first, ringA!!, stepA, n, bufA) } else first.starving = true
-        if (running) { if (okB) { second!!.starving = false; fetch(second, ringB!!, stepB, n, bufB) } else second!!.starving = true }
+        if (running) { if (okB) { second!!.starving = false; if (waits) java.util.Arrays.fill(bufB, 0, n * 2, 0f) else fetch(second, ringB!!, stepB, n, bufB) } else second!!.starving = true }
 
+        if (first.joining) { if (okA) first.joinElapsed += n * stepA; first.joinLeft -= n }
         val warm = p != null && !running && ringA != null && p.startOutgoing - first.pos < WARM_SECONDS * ringA.rate
         val plain = running && p!!.kind == MixKind.CROSSFADE
         if (plain) { MixCurves.crossfade(u0, g0); MixCurves.crossfade(u1, g1) }
         else if (running) {
             // The bass changes hands over a quarter of a beat: quick enough to stay tight, slow enough not to click.
-            val width = 0.25 / max(1, p!!.beats)
-            MixCurves.gains(u0, p.swap, g0, width); MixCurves.gains(u1, p.swap, g1, width)
+            moves!!.gains(u0, g0); moves.gains(u1, g1)
             val middle = (u0 + u1) / 2
-            if (filters) { sweepOut.setCutoff(MixCurves.highpassHz(middle, p.swap)); sweepIn.setCutoff(MixCurves.lowpassHz(middle, p.swap)) }
+            if (filters) { sweepOut.setCutoff(moves.highpassHz(middle)); sweepIn.setCutoff(moves.lowpassHz(middle)) }
             else { sweepOut.setCutoff(0.0); sweepIn.setCutoff(1e9) }
         }
         // The share of the outgoing song that goes into the echo during this block.
@@ -396,6 +471,8 @@ class DjMixer(val outRate: Int = 48_000) {
         const val BLOCK = 64
         const val CUSHION_SECONDS = 0.12
         const val WARM_SECONDS = 4.0
+        /** A jump whose new audio has not come after this long is taken as it comes. */
+        private const val JOIN_SECONDS = 4
         private const val SMOOTH = 0.004f
         /** The level of the echo in the mix, and how long it rings after the transition, in seconds. */
         private const val ECHO_WET = 0.7f

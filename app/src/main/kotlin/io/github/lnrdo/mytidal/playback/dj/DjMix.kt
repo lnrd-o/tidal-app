@@ -62,7 +62,42 @@ data class DjUi(
     val scoutTotal: Int = 0,
     /** What the planned or running transition does besides the mix, for example ROLL and DROP. Empty when nothing. */
     val effects: String = "",
+    /** The way of mixing that was chosen, its steps, and the step that runs now. */
+    val recipe: io.github.lnrdo.mytidal.core.dj.Recipe? = null,
+    val steps: List<io.github.lnrdo.mytidal.core.dj.MixStep> = emptyList(),
+    val step: io.github.lnrdo.mytidal.core.dj.MixStep? = null,
+    /** Why the songs go together: tempo, key, energy and style, each from 0 to 1, when known. */
+    val tempoScore: Double? = null, val energyScore: Double? = null, val genreScore: Double? = null,
+    /** The cue points of the two songs inside the transition, by its beats. */
+    val cuesOut: List<MixCue> = emptyList(), val cuesIn: List<MixCue> = emptyList(),
+    /** The last transition that was made. */
+    val last: LastMix? = null,
 )
+
+data class MixCue(val kind: io.github.lnrdo.mytidal.core.dj.CueKind, val beat: Double)
+data class LastMix(val recipe: io.github.lnrdo.mytidal.core.dj.Recipe, val from: String?, val to: String?, val match: Double?)
+
+/** What the listener does by hand with the song that plays. */
+sealed interface DeckAction {
+    /** Goes to a place of the song. */
+    data class Cue(val atMs: Long) : DeckAction
+    /** Jumps so many beats forward, or back, without losing the beat. */
+    data class Beats(val count: Int) : DeckAction
+    /** Repeats so many beats from the last one. The same again lets go. */
+    data class Loop(val beats: Double) : DeckAction
+    /** Repeats while it is held, and then goes on from where the song would be. */
+    data class Roll(val beats: Double) : DeckAction
+    data object Release : DeckAction
+}
+
+data class DeckLoop(val beats: Double, val roll: Boolean)
+
+/** The beats of the song that plays, by its own clock. */
+data class SongGrid(val song: String, val anchorMs: Double, val periodMs: Double, val beatsPerBar: Int) {
+    /** The beat nearest to [ms]. */
+    fun snap(ms: Long): Long = (anchorMs + Math.round((ms - anchorMs) / periodMs) * periodMs).toLong().coerceAtLeast(0L)
+    fun before(ms: Double): Double = anchorMs + kotlin.math.floor((ms - anchorMs) / periodMs + 1e-6) * periodMs
+}
 
 /**
  * The state that the decks, the mixer thread, the engine and the screens share. The decks write PCM into [streams],
@@ -128,6 +163,25 @@ object DjMix {
         val beats = (heard - grid.anchor) / grid.period
         return beats - kotlin.math.floor(beats)
     }
+
+    /** Which place of a song a frame of a ring is: [ms] of [song] was written at [frame]. */
+    class SongAnchor(val song: String, val frame: Long, val ms: Double)
+    val anchors = java.util.concurrent.atomic.AtomicReferenceArray<SongAnchor?>(SCOUT_SLOT + 1)
+
+    /** The place in the song [song] of a frame of the deck [slot], in milliseconds, or null when it is not known. */
+    fun msOf(slot: Int, song: String?, frame: Double): Double? {
+        val a = anchors[slot] ?: return null
+        val ring = streams[slot].ring ?: return null
+        return if (a.song != song || a.frame < ring.discontinuity) null else a.ms + (frame - a.frame) * 1000.0 / ring.rate
+    }
+
+    /** The beats of the song that plays, and the loop that the listener has set. */
+    val songGrid = MutableStateFlow<SongGrid?>(null)
+    val loop = MutableStateFlow<DeckLoop?>(null)
+    val actions = kotlinx.coroutines.flow.MutableSharedFlow<DeckAction>(extraBufferCapacity = 16)
+
+    /** Where the song is heard while it loops: the player runs on, so its own position is not it. Null without a loop. */
+    fun loopPositionMs(): Long? = if (loop.value == null) null else songGrid.value?.let { msOf(sessionSlot, it.song, mixer.position(sessionSlot))?.toLong() }
 
     /** What D'JAI has kept about a song: its tempo, key and energy when known, and whether its cue points are kept. */
     class SongInfo(val bpm: Double?, val key: String?, val energy: Double?, val cues: Boolean, val genre: io.github.lnrdo.mytidal.core.dj.MusicGenre? = null)

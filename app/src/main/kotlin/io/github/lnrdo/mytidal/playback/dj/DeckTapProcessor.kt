@@ -93,14 +93,21 @@ class DeckTapProcessor(private val slot: Int, private val always: Boolean = fals
         return inputAudioFormat
     }
 
-    override fun onFlush(streamMetadata: StreamMetadata) { writer.flush() }
+    private var fresh = true
+    override fun onFlush(streamMetadata: StreamMetadata) { writer.flush(); fresh = true }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val size = inputBuffer.remaining()
         if (size == 0) return
         val out = replaceOutputBuffer(size)
         if (always || DjMix.routing) {
+            val before = DjMix.streams[slot].ring; val at = before?.written ?: 0L
             writer.write(inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN))
+            if (fresh) {
+                // The stems processor, which comes before this one, has just worked out which place of which song this is.
+                fresh = false
+                DjMix.anchors.set(slot, io.github.lnrdo.mytidal.stems.StemSwitch.starts.remove(slot)?.let { (song, ms) -> DjMix.SongAnchor(song, if (DjMix.streams[slot].ring === before) at else 0L, ms) })
+            }
             inputBuffer.position(inputBuffer.limit())
             var left = size
             while (left > 0) { val n = minOf(left, ZEROS.size); out.put(ZEROS, 0, n); left -= n }

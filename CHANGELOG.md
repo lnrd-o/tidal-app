@@ -4,6 +4,22 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.5.0] - 2027-01-01
+
+### Added
+
+- A live window of what D'JAI does: the way of mixing and the step that runs now in words, both songs with their volume, bass, filters, loops and cues, and what comes next. It is drawn from the same steps that the mixer runs. Before a mix it says why the song was chosen, and after it what the mix was.
+- Eight ways of mixing: bass swap, filter out, slow opening, looped intro, tension and drop, echo out, backspin and stem swap. D'JAI picks one by tempo, key, energy, genre, cues and voices, and every filter starts and ends on a bar.
+- Eight cues of your own for each song, A to H, with a name and a colour. They are set on the nearest beat, D'JAI proposes the first four, and mixes enter and leave songs at yours. They are in the backup.
+- Loops of 4, 8 and 16 beats, half and twice as long, rolls while you hold, and jumps of 4, 16 and 32 beats that keep the beat.
+- A countdown in bars to the next part of the song.
+- Voices are kept apart: D'JAI reads in the lyrics where each song is sung and mixes where they do not sing at once. When a song has stems, its voice and bass are faded on their own.
+
+### Changed
+
+- A genre that is not sure counts less in the choice of the next song.
+- While a set is climbing, two or seven steps up the Camelot wheel count as a lift.
+
 ## [1.4.0] - 2027-01-01
 
 ### Added

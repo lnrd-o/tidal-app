@@ -29,7 +29,7 @@ enum class SettingsPage(@StringRes val title: Int) {
     Listening(R.string.settings_page_listening), About(R.string.settings_about), LookMore(R.string.look_more),
     Repeats(R.string.settings_repeats), Djai(R.string.djai_name), Look(R.string.look_title), Statistics(R.string.stats_title), Licenses(R.string.settings_licenses), Hardware(R.string.hw_page_title), Cache(R.string.cache_title), Effects(R.string.fx_title), Stems(R.string.stems_title),
     Apache(R.string.licenses_apache),
-    DmSans(R.string.licenses_dmsans), Mono(R.string.licenses_mono);
+    DmSans(R.string.licenses_dmsans), Mono(R.string.licenses_mono), GenreModel(R.string.genre_model_discogs);
 
     /** The page that the back button returns to, or null for the Settings list. */
     val parent: SettingsPage? get() = when (this) {

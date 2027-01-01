@@ -75,6 +75,29 @@ object GenreModel {
         return env.createSession(bytes, options).also { session = it; sessionOn = Accelerator.CPU; mutableState.value = mutableState.value.copy(loaded = Accelerator.CPU) }
     }
 
+    /** What the network in use hears in the song [id]. When the downloaded network cannot run, the one of the app is used. */
+    fun hear(context: Context, id: String, mono: FloatArray, rate: Int, gpu: Boolean): io.github.lnrdo.mytidal.core.dj.neural.HeardSong? {
+        if (GenreStore.model == GenreNetwork.DISCOGS && DiscogsModel.installed(context)) {
+            runCatching { DiscogsModel.analyze(context, mono, rate) }.onFailure { Log.w(TAG, "the downloaded network could not hear a song", it) }.getOrNull()
+                ?.let { return io.github.lnrdo.mytidal.core.dj.neural.HeardSong(id, GenreNetwork.DISCOGS.id, it.scores, it.embedding ?: return null) }
+        }
+        return runCatching { analyze(context, mono, rate, gpu) }.onFailure { Log.w(TAG, "a song could not be heard", it) }.getOrNull()
+            ?.let { io.github.lnrdo.mytidal.core.dj.neural.HeardSong(id, GenreNetwork.YAMNET.id, it.scores, it.embedding ?: return null) }
+    }
+
+    /**
+     * The network for a [choice] of the settings. Without a choice it is the downloaded one, unless the songs that the listener corrected show that it is right less
+     * often than the one of the app.
+     */
+    fun networkFor(context: Context, choice: String): GenreNetwork = when {
+        choice == GenreNetwork.YAMNET.id || !DiscogsModel.installed(context) -> GenreNetwork.YAMNET
+        choice == GenreNetwork.DISCOGS.id -> GenreNetwork.DISCOGS
+        else -> GenreStore.stats.value.right.let { right ->
+            val small = right[GenreNetwork.YAMNET]; val large = right[GenreNetwork.DISCOGS]
+            if (small != null && large != null && small.second >= 8 && large.second >= 8 && small.first * large.second > large.first * small.second) GenreNetwork.YAMNET else GenreNetwork.DISCOGS
+        }
+    }
+
     /**
      * The style of a song from its mono audio at [rate]. Returns null when the audio is too short to read. The song is read as the network wants it: 16 kHz, in
      * patches of 96 frames of 64 mel bands.

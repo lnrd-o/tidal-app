@@ -176,7 +176,7 @@ fun OpenTuneRoot(vm: MainViewModel, state: AppState, initialDestination: Destina
                     SettingsPage.Stems -> StemsPage(state, vm)
                     SettingsPage.Effects -> ImageEffectsPage(state, vm)
                     SettingsPage.Licenses -> LicencesPage { settingsPage = it.name }
-                    SettingsPage.Apache, SettingsPage.DmSans, SettingsPage.Mono -> LicenceDocumentPage(settingsPageOpen)
+                    SettingsPage.Apache, SettingsPage.DmSans, SettingsPage.Mono, SettingsPage.GenreModel -> LicenceDocumentPage(settingsPageOpen)
                     null -> SettingsScreen(state, vm, null, openLogin) { settingsPage = it.name }
                     // Each group of settings is a list of its own, which starts at its top.
                     else -> key(settingsPageOpen) { SettingsScreen(state, vm, settingsPageOpen, openLogin) { settingsPage = it.name } }

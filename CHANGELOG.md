@@ -4,6 +4,26 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.4.0] - 2027-01-01
+
+### Added
+
+- A genre model that knows 400 styles, among them reggaeton, trap, dancehall, cumbia and salsa: Discogs-EffNet, 18 MB, downloaded from the D'JAI settings when you want it. It works without a connection. It is not for commercial use (CC BY-NC-SA 4.0).
+- The genre picker shows the two likeliest genres first, and how sure D'JAI is. When it is not sure it says so with a question mark.
+- The D'JAI settings show how often each network, and what was learned from your library, name the genres that you corrected.
+
+### Changed
+
+- The genre of a song is decided from all that is known of it: what the network hears, what was learned from your corrections, and the genre of the album in the catalogue as a hint. Your correction always wins.
+- What is learned from your library is used only when it is right more often than the network alone, on songs that it did not learn from. Genres with few songs count as much as the others.
+- Songs that were heard before take the better genre once D'JAI has learned more.
+
+### Fixed
+
+- A genre that was only guessed from the tempo was kept as if it were known, and the genre model never listened to that song.
+- The genre that Deezer gives is that of the album, and it was taken as true for each of its songs.
+- Keeping what was heard of one song wrote a file of up to 8 MB anew each time. Now only the song is added.
+
 ## [1.3.0] - 2027-01-01
 
 ### Added

@@ -414,9 +414,9 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
         for (i in upcoming(a)) {
             val item = a.getMediaItemAt(i)
             val key = item.mediaId
-            if ((key in profiles && profiles[key]?.summary?.genre != null) || !asked.add(key)) continue
+            if ((key in profiles && io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.reading(key)?.genre != null) || !asked.add(key)) continue
             host.rememberTrack(item)
-            scope.launch { host.onlineHint(item)?.let { hint -> online[key] = hint; hint.genre?.let { learnGenre(key, it); io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.fromCatalogue(key, it) } } }
+            scope.launch { host.onlineHint(item)?.let { hint -> online[key] = hint; hint.genre?.let { io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.fromCatalogue(key, it); genreRead(key) } } }
         }
         // The listening starts at once, also right after the listener changed the song: it does not wait for the song that plays to be analysed.
         val scoutSlot = DjMix.SCOUT_SLOT
@@ -429,8 +429,8 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
                 if (key != null) remember(key, Profile(TrackSummary(result.beat, result.key?.camelot, result.energyIntro ?: result.energyRecent, result.origin, swing = result.swing), result.rate))
                 // With the rhythm model on, a song ahead is also read whole, so that the model can find its beats and bars.
                 val item = scout?.currentMediaItem
-                if (key != null && item != null && ((options.neural && io.github.lnrdo.mytidal.playback.dj.neural.RhythmStore.songs.value[key] == null) || (options.genreAi && profiles[key]?.summary?.genre == null)))
-                    DjMix.preprocess.tryEmit(PreprocessRequest(key, host.titleOf(item) ?: key, item, s.duration.coerceAtLeast(0L)))
+                if (key != null && item != null && ((options.neural && io.github.lnrdo.mytidal.playback.dj.neural.RhythmStore.songs.value[key] == null) || (options.genreAi && io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.wantsListening(key))))
+                    { genreAsked.add(key); DjMix.preprocess.tryEmit(PreprocessRequest(key, host.titleOf(item) ?: key, item, s.duration.coerceAtLeast(0L))) }
                 endScout()
             }
             return
@@ -441,6 +441,13 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
             val item = a.getMediaItemAt(i)
             if (item.mediaId in profiles || item.mediaId == id) continue
             startScout(item, scoutSlot)
+            return
+        }
+        // Every song ahead is known: one whose genre was never heard, only guessed or taken from its album, is listened to now. Each is asked once.
+        if (options.genreAi) for (i in ahead) {
+            val item = a.getMediaItemAt(i)
+            if (item.mediaId == id || !io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.wantsListening(item.mediaId) || !genreAsked.add(item.mediaId)) continue
+            DjMix.preprocess.tryEmit(PreprocessRequest(item.mediaId, host.titleOf(item) ?: item.mediaId, item, item.mediaMetadata.durationMs ?: 0L))
             return
         }
     }
@@ -533,12 +540,15 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
     private val cueIds = HashSet<String>()
     private var knownJob: Job? = null
 
+    /** The songs that the genre model was asked to hear since the app started. */
+    private val genreAsked = HashSet<String>()
+
     private fun publishKnown() {
         if (knownJob?.isActive == true) return
         knownJob = scope.launch {
             delay(KNOWN_DELAY_MS)
             val map = HashMap<String, DjMix.SongInfo>(profiles.size + cueIds.size)
-            for ((id, p) in profiles) map[id] = DjMix.SongInfo(p.summary.beat?.bpm, p.summary.camelot, p.summary.energy, id in cueIds, io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.labelOf(id)?.genre ?: p.summary.genre)
+            for ((id, p) in profiles) map[id] = DjMix.SongInfo(p.summary.beat?.bpm, p.summary.camelot, p.summary.energy, id in cueIds, keptGenre(id))
             for (id in cueIds) if (id !in map) map[id] = DjMix.SongInfo(null, null, null, true)
             DjMix.known.value = map
         }
@@ -598,27 +608,25 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
         return bpm
     }
 
-    /**
-     * The genre of the song [id], for a summary built from what is being heard. The listener's word comes first, then a catalogue's, then what the genre model
-     * (or its head) said and was kept, and last a guess from the sound when it is a clear case.
-     */
-    private fun genreOf(id: String?, heard: TrackSummary?): io.github.lnrdo.mytidal.core.dj.MusicGenre? =
-        id?.let { io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.labelOf(it)?.genre ?: online[it]?.genre ?: profiles[it]?.summary?.genre }
-            ?: io.github.lnrdo.mytidal.core.dj.MusicGenre.guess(heard?.beat?.bpm, heard?.swing, heard?.energy)
+    /** The genre that is known of a song, or null. What was heard, learned or said goes before the older file, whose genre may have been a guess. */
+    private fun keptGenre(id: String): io.github.lnrdo.mytidal.core.dj.MusicGenre? = io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.reading(id).let { if (it != null) it.genre else profiles[id]?.summary?.genre }
 
-    /** The genre model named the genre of a song: it replaces a guess, but not the word of the listener or of a catalogue. */
-    fun learnGenreFromAi(id: String, genre: io.github.lnrdo.mytidal.core.dj.MusicGenre) {
-        if (online[id]?.genre != null || io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.labelOf(id) != null) return
-        learnGenre(id, genre)
-    }
+    /** The genre of the song [id], for a summary built from what is being heard. Last comes a guess from the sound, when it is a clear case; it is used and not kept. */
+    private fun genreOf(id: String?, heard: TrackSummary?): io.github.lnrdo.mytidal.core.dj.MusicGenre? =
+        id?.let(::keptGenre) ?: io.github.lnrdo.mytidal.core.dj.MusicGenre.guess(heard?.beat?.bpm, heard?.swing, heard?.energy)
+
+    /** More is known of the genre of a song: it is kept with the song. */
+    fun genreRead(id: String) { io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.reading(id)?.let { setGenre(id, it.genre) } }
 
     /** Starts listening to the labels: a correction by the listener is kept with the song at once. */
     private fun watchLabels() {
-        io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.onLabel = { id, genre -> learnGenre(id, genre); publishKnown(); publish() }
+        io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.onLabel = { id, genre -> scope.launch { setGenre(id, genre); publishKnown(); publish() } }
+        // What was learned may change the genres of songs that were heard before.
+        io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.onLearned = { scope.launch { profiles.keys.toList().forEach(::genreRead); publishKnown() } }
     }
 
     /** A genre was given for a song that is known already: it replaces what was kept. */
-    private fun learnGenre(id: String, genre: io.github.lnrdo.mytidal.core.dj.MusicGenre) {
+    private fun setGenre(id: String, genre: io.github.lnrdo.mytidal.core.dj.MusicGenre?) {
         val p = profiles[id] ?: return
         if (p.summary.genre == genre) return
         profiles[id] = Profile(p.summary.withGenre(genre), p.rate)
@@ -630,9 +638,9 @@ class DjEngine(private val host: DjHost, private val scope: CoroutineScope) {
 
     private fun remember(id: String, profile: Profile) {
         publishKnown()
-        // The family of style: a catalogue's word first, then what was kept before, then a guess from the sound when it is a clear case.
+        // A guess from the sound is not kept: it would pass for something known.
         val s = profile.summary
-        val genre = online[id]?.genre ?: s.genre ?: profiles[id]?.summary?.genre ?: io.github.lnrdo.mytidal.core.dj.MusicGenre.guess(s.beat?.bpm, s.swing, s.energy)
+        val genre = keptGenre(id)
         profiles.remove(id)
         profiles[id] = if (genre == s.genre) profile else Profile(s.withGenre(genre), profile.rate)
         while (profiles.size > MAX_PROFILES) profiles.remove(profiles.keys.first())

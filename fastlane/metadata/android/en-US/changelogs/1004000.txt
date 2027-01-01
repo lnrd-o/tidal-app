@@ -1,0 +1,2 @@
+- A genre model that knows 400 styles, among them reggaeton, trap, dancehall, cumbia and salsa: Discogs-EffNet, 18 MB, downloaded from the D'JAI settings when you want it. It works without a connection. It is not for commercial use (CC BY-NC-SA 4.0).
+- The genre picker shows the two likeliest genres first, and how sure D'JAI is. When it is not sure it says so with a question mark.

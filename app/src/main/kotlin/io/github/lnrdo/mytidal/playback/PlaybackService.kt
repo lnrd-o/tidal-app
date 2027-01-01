@@ -295,7 +295,7 @@ class PlaybackService : MediaLibraryService() {
     private val preprocessor by lazy {
         Preprocessor(scope, { slot -> buildPlayer(slot, false, analysis = true) }, engine::learn, { id, cues -> djHost.saveCues(id, cues); engine.noteCues(id) }, { app.settings.state.value.djai }, djHost::lyricsOf,
             workers = { app.settings.state.value.djWorkers }, context = this, comfortable = ::comfortable,
-            genreAi = { app.settings.state.value.djGenreAi }, genreOnGpu = { app.settings.state.value.djGenreGpu }, learnGenre = { id, genre -> engine.learnGenreFromAi(id, genre) },
+            genreAi = { app.settings.state.value.djGenreAi }, genreOnGpu = { app.settings.state.value.djGenreGpu }, genreRead = { id -> engine.genreRead(id) },
             neural = { app.settings.state.value.let { s -> if (s.djNeural) io.github.lnrdo.mytidal.playback.dj.neural.Accelerator.entries.firstOrNull { it.name == s.djAccelerator } ?: io.github.lnrdo.mytidal.playback.dj.neural.Accelerator.AUTO else null } })
     }
 
@@ -362,6 +362,14 @@ class PlaybackService : MediaLibraryService() {
         io.github.lnrdo.mytidal.playback.usb.UsbDac.init(this)
         io.github.lnrdo.mytidal.playback.dj.neural.RhythmStore.init(this)
         io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.init(this)
+        scope.launch {
+            kotlinx.coroutines.flow.combine(app.settings.state, app.genreModel.state, io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.stats) { settings, _, _ ->
+                io.github.lnrdo.mytidal.playback.dj.neural.GenreModel.networkFor(this@PlaybackService, settings.djGenreNetwork)
+            }.distinctUntilChanged().collect { network ->
+                io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.use(network)
+                if (network != io.github.lnrdo.mytidal.playback.dj.neural.GenreNetwork.DISCOGS) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { io.github.lnrdo.mytidal.playback.dj.neural.DiscogsModel.close() }
+            }
+        }
         scope.launch { app.settings.state.collect { applyStems(it); applySpatial(); io.github.lnrdo.mytidal.playback.usb.UsbDac.setEnabled(it.usbDriver); app.sources.setCacheLimit(it.cacheMb); updateButtons(); applyNormalization(); applyBitPerfect(); DjMix.mixer.setElZar(it.toElZarConfig())
             engine.configure(it.djai, it.crossfadeSeconds, it.elzar,
                 io.github.lnrdo.mytidal.playback.dj.DjOptions(roll = false, cues = it.djCues, echo = false, filters = it.djFilters, groove = it.djGroove,

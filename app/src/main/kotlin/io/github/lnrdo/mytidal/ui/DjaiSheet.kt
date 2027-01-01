@@ -87,13 +87,13 @@ fun DjaiSheet(on: Boolean, neural: Boolean, trackId: String?, cues: List<io.gith
             var picking by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val outId = ui.idOut ?: trackId
-                Fact(stringResource(R.string.djsheet_style), ui.genreOut?.let { stringResource(genreName(it)) } ?: stringResource(R.string.djsheet_unknown), MaterialTheme.colorScheme.onSurface,
+                Fact(stringResource(R.string.djsheet_style), genreWords(ui.genreOut, outId), MaterialTheme.colorScheme.onSurface,
                     Modifier.clickable(enabled = outId != null) { picking = outId })
                 if (ui.genreIn != null || ui.nextTitle != null) {
                     Spacer(Modifier.width(10.dp))
                     Text("→", fontFamily = AppFonts.mono, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .5f))
                     Spacer(Modifier.width(10.dp))
-                    Fact(stringResource(R.string.djsheet_next_style), ui.genreIn?.let { stringResource(genreName(it)) } ?: stringResource(R.string.djsheet_unknown), MaterialTheme.colorScheme.onSurface,
+                    Fact(stringResource(R.string.djsheet_next_style), genreWords(ui.genreIn, ui.idIn), MaterialTheme.colorScheme.onSurface,
                         Modifier.clickable(enabled = ui.idIn != null) { picking = ui.idIn })
                 }
             }
@@ -119,4 +119,12 @@ private fun Fact(label: String, value: String, tint: Color, modifier: Modifier =
         Text(label.uppercase(), fontFamily = AppFonts.body, fontSize = 11.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .45f))
         Text(value, fontFamily = AppFonts.mono, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = tint)
     }
+}
+
+/** The genre of a song in words: what is known, or the likeliest one with a question mark when nothing is clear. */
+@Composable
+private fun genreWords(genre: io.github.lnrdo.mytidal.core.dj.MusicGenre?, id: String?): String {
+    if (genre != null) return stringResource(genreName(genre))
+    val reading = id?.let { io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.reading(it) } ?: return stringResource(R.string.djsheet_unknown)
+    return stringResource(R.string.genre_maybe, stringResource(genreName(reading.first)))
 }

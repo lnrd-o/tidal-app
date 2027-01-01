@@ -12,13 +12,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
 
 /**
  * Fetches the stem models from the release that carries them (the list, with the size and SHA-256 of each file, is in assets/stems_models.json). A file that was cut
@@ -101,42 +97,8 @@ class StemDownloader(private val app: OpenTuneApp) {
 
     fun reset() { if (mutable.value is State.Failed) mutable.value = State.Idle }
 
-    private fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input -> val buffer = ByteArray(1 shl 16); while (true) { val read = input.read(buffer); if (read < 0) break; digest.update(buffer, 0, read) } }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
-    private fun fetch(model: StemModel, entry: Entry, before: Long, total: Long) {
-        val target = File(File(app.filesDir, "stems"), entry.path).also { it.parentFile?.mkdirs() }
-        if (target.isFile && target.length() == entry.size) return
-        val part = File(target.path + ".part")
-        for (attempt in 0..1) {
-            val have = part.length()
-            val request = Request.Builder().url(list.getString("base") + entry.asset).header("User-Agent", "OpenTune").apply { if (have > 0) header("Range", "bytes=$have-") }.build()
-            val again = app.http.newBuilder().callTimeout(0, TimeUnit.MILLISECONDS).readTimeout(30, TimeUnit.SECONDS).build().newCall(request).execute().use { response ->
-                if (response.code == 416) { part.delete(); return@use true }
-                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-                val resumed = response.code == 206 && have > 0
-                var done = if (resumed) have else 0L
-                var shown = 0L
-                FileOutputStream(part, resumed).use { out ->
-                    response.body.byteStream().use { input ->
-                        val buffer = ByteArray(1 shl 16)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            out.write(buffer, 0, read); done += read
-                            val now = System.nanoTime()
-                            if (now - shown > 200_000_000L) { shown = now; mutable.value = State.Downloading(model, before + done, total) }
-                        }
-                    }
-                }
-                false
-            }
-            if (!again) break
+    private fun fetch(model: StemModel, entry: Entry, before: Long, total: Long) =
+        io.github.lnrdo.mytidal.data.ModelFetcher.fetch(app.http, list.getString("base") + entry.asset, File(File(app.filesDir, "stems"), entry.path), entry.size, entry.sha256) { done ->
+            mutable.value = State.Downloading(model, before + done, total)
         }
-        if (part.length() != entry.size || sha256(part) != entry.sha256) { part.delete(); throw IOException("the file is not whole") }
-        if (!part.renameTo(target)) throw IOException("rename")
-    }
 }

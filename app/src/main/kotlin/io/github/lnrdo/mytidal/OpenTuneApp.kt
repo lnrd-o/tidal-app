@@ -35,6 +35,7 @@ class OpenTuneApp : Application() {
     val sources by lazy { AudioSources(this) }
     val stems by lazy { io.github.lnrdo.mytidal.stems.StemManager(this) }
     val stemModels by lazy { io.github.lnrdo.mytidal.stems.StemDownloader(this) }
+    val genreModel by lazy { io.github.lnrdo.mytidal.playback.dj.neural.GenreDownloader(this) }
     val aiEngine by lazy { io.github.lnrdo.mytidal.data.AiRecommendationEngine(this, library, tidal) }
 
     /** Counts the times that the device regained a network, so that screens can request again what failed while it was away. */

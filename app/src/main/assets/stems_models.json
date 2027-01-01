@@ -1,5 +1,10 @@
 {
  "base": "https://github.com/lnrd-o/tidal-app/releases/download/models-1/",
+ "genre": {
+  "asset": "discogs-effnet-bsdynamic-1.onnx",
+  "size": 18027718,
+  "sha256": "a280825b334797cf677939db8cd5762c0392aedd0ca6415dbc1cd083f045e43c"
+ },
  "models": {
   "spleeter": [
    {

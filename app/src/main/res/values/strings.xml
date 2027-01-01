@@ -1430,4 +1430,25 @@
     <string name="spectrum_constellation_text">Stars that are joined when their part of the sound is strong.</string>
     <string name="spectrum_liquid">Liquid</string>
     <string name="spectrum_liquid_text">Drops that grow, meet and part with the sound.</string>
+    <string name="genre_model_title">Network that hears the genre</string>
+    <string name="genre_model_auto">Automatic</string>
+    <string name="genre_model_auto_text">The one of 400 styles once it is downloaded, unless your corrections show that the small one is right more often.</string>
+    <string name="genre_model_discogs">Discogs-EffNet</string>
+    <string name="genre_model_discogs_text">Knows 400 styles, among them reggaeton, trap, dancehall, cumbia and salsa. It does not know bachata or corridos by name, and learns those from your corrections.</string>
+    <string name="genre_model_yamnet">YAMNet</string>
+    <string name="genre_model_yamnet_text">Small and part of the app. Knows the broad genres.</string>
+    <string name="genre_model_right">Right about %1$d of the %2$d songs you corrected that it heard</string>
+    <string name="genre_model_download">Download %1$s</string>
+    <string name="genre_model_cancel">%1$d%% · Cancel</string>
+    <string name="genre_model_delete">Delete</string>
+    <string name="genre_model_failed">The download failed. Try again: it goes on from where it stopped.</string>
+    <string name="genre_model_speed">The last song took %1$.1f s.</string>
+    <string name="genre_model_licence">Discogs-EffNet is by the Music Technology Group, UPF, under CC BY-NC-SA 4.0: not for commercial use.</string>
+    <string name="genre_learned_few">You have corrected %1$d songs. With about 24 known songs of 3 genres, D\'JAI starts to learn your library.</string>
+    <string name="genre_learned_used">What it learned from your library is right %1$d%% of the time, and the network alone %2$d%%. It is used.</string>
+    <string name="genre_learned_unused">What it learned from your library is right %1$d%% of the time, and the network alone %2$d%%. It is not used yet.</string>
+    <string name="genre_pick_likely">Most likely (%1$d%% sure)</string>
+    <string name="genre_pick_unsure">Not sure. It could be:</string>
+    <string name="genre_maybe">%1$s?</string>
+    <string name="licenses_ccncsa">CC BY-NC-SA 4.0</string>
 </resources>

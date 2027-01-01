@@ -16,7 +16,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,15 +36,25 @@ fun GenrePicker(trackId: String, current: MusicGenre?, onClose: () -> Unit) {
     AlertDialog(onDismissRequest = onClose, title = { Text(stringResource(R.string.genre_pick_title)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Text(stringResource(R.string.genre_pick_text), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // What the model finds most likely comes first, for a correction with one touch.
+            val reading = GenreStore.reading(trackId)
+            val likely = if (reading == null || reading.fromListener) emptyList() else listOfNotNull(reading.first, reading.second)
+            if (likely.isNotEmpty()) {
+                Text(if (reading?.sure == true) stringResource(R.string.genre_pick_likely, (reading.confidence * 100).toInt()) else stringResource(R.string.genre_pick_unsure), Modifier.padding(top = 14.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (genre in likely) Choice(genre, genre == current, 15) { GenreStore.fromListener(trackId, genre); onClose() } }
+            }
             FlowRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (genre in MusicGenre.entries) {
-                    val on = genre == current
-                    Box(Modifier.border(1.dp, if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = .2f)).clickable { GenreStore.fromListener(trackId, genre); onClose() }.padding(horizontal = 10.dp, vertical = 7.dp)) {
-                        Text(stringResource(genreName(genre)), fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                for (genre in MusicGenre.entries) if (genre !in likely) Choice(genre, genre == current, 12) { GenreStore.fromListener(trackId, genre); onClose() }
             }
         }
     }, confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.action_close)) } },
         dismissButton = if (GenreStore.labelOf(trackId)?.fromListener == true) { { TextButton(onClick = { GenreStore.forgetLabel(trackId); onClose() }) { Text(stringResource(R.string.genre_pick_forget)) } } } else null)
+}
+
+@Composable
+private fun Choice(genre: MusicGenre, on: Boolean, size: Int, onClick: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    Box(Modifier.clip(MaterialTheme.shapes.small).border(1.dp, if (on) ink else ink.copy(alpha = .2f), MaterialTheme.shapes.small).clickable(role = Role.Button, onClick = onClick).padding(horizontal = (size - 2).dp, vertical = (size - 5).dp)) {
+        Text(stringResource(genreName(genre)), fontSize = size.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) ink else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

@@ -26,6 +26,7 @@ import kotlinx.coroutines.withContext
 val LicenceDocuments: Map<SettingsPage, String> = linkedMapOf(
     SettingsPage.Apache to "Apache-2.0.txt",
     SettingsPage.DmSans to "DM-Sans-OFL.txt", SettingsPage.Mono to "JetBrains-Mono-OFL.txt",
+    SettingsPage.GenreModel to "Discogs-EffNet.txt",
 )
 
 /** A component of the list. [project] is empty for OpenTune itself. */
@@ -45,6 +46,7 @@ fun licenceEntries(notices: String, appName: String): List<LicenceEntry> {
         val project = link.find(cells[1])?.groupValues?.get(1) ?: cells[1]
         when (cells[2]) {
             "Apache-2.0" -> LicenceEntry(cells[0], project, R.string.licenses_apache, SettingsPage.Apache)
+            "CC BY-NC-SA 4.0" -> LicenceEntry(cells[0], project, R.string.licenses_ccncsa, SettingsPage.GenreModel)
             "OFL-1.1" -> FontPages[cells[0]]?.let { LicenceEntry(cells[0], project, R.string.licenses_ofl, it) }
             else -> null
         }

@@ -45,8 +45,8 @@ class Preprocessor(
     private val genreAi: () -> Boolean = { false },
     /** Whether the genre model runs on the GPU. */
     private val genreOnGpu: () -> Boolean = { false },
-    /** Keeps the style that the genre model found for a song. */
-    private val learnGenre: (String, io.github.lnrdo.mytidal.core.dj.MusicGenre) -> Unit = { _, _ -> },
+    /** Told when the genre model has heard a song. */
+    private val genreRead: (String) -> Unit = {},
     /** Whether the phone is cool enough, and not saving power, for work that nobody asked to see: when it is not, the queue waits. */
     private val comfortable: () -> Boolean = { true },
 ) {
@@ -75,7 +75,7 @@ class Preprocessor(
         val failed = PreprocessResult(request.title, false, null, null, emptyList())
         val analyzer = DeckAnalyzer(slot, scope, { 0L }, estimateEvery = ESTIMATE_SECONDS)
         val accelerator = neural()
-        val wantGenre = genreAi()
+        val wantGenre = genreAi() && io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.wantsListening(request.id)
         analyzer.collectAudio = (accelerator != null || wantGenre) && context != null
         analyzer.hintBpm = catalogBpm(request.item)
         DjMix.streams[slot].clear()
@@ -109,12 +109,8 @@ class Preprocessor(
             val heard = if (context != null && (accelerator != null || wantGenre)) analyzer.collected() else null
             // The style of the song: the genre model listens to the same audio, and the style family is kept with the song.
             if (heard != null && wantGenre && context != null) {
-                val verdict = kotlinx.coroutines.withContext(DjMix.analysisDispatcher) {
-                    runCatching { io.github.lnrdo.mytidal.playback.dj.neural.GenreModel.analyze(context, heard, io.github.lnrdo.mytidal.core.dj.neural.LogMel.SAMPLE_RATE, genreOnGpu()) }.getOrNull()
-                }
-                verdict?.embedding?.let { io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.record(request.id, it) }
-                // The listener's word, or the head once it has learned enough, comes before the plain vote of the genre model.
-                (io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.predict(request.id) ?: verdict?.genre)?.let { learnGenre(request.id, it) }
+                val song = kotlinx.coroutines.withContext(DjMix.analysisDispatcher) { io.github.lnrdo.mytidal.playback.dj.neural.GenreModel.hear(context, request.id, heard, io.github.lnrdo.mytidal.core.dj.neural.LogMel.SAMPLE_RATE, genreOnGpu()) }
+                if (song != null) { io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.record(song); genreRead(request.id) }
             }
             if (accelerator != null && context != null) heard?.let { audio ->
                 val found = kotlinx.coroutines.withContext(DjMix.analysisDispatcher) {

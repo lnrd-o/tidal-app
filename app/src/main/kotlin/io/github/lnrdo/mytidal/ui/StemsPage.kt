@@ -1,11 +1,9 @@
 package io.github.lnrdo.mytidal.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,7 +41,6 @@ fun StemsPage(state: AppState, vm: MainViewModel) {
     LaunchedEffect(version, progress.values.count { it.phase == io.github.lnrdo.mytidal.stems.StemProgress.Phase.DONE }) { songs = withContext(Dispatchers.IO) { store.list() } }
     var open by remember { mutableStateOf<Track?>(null) }
     val fetched by vm.app.stemModels.finished.collectAsState()
-    val installed = remember(fetched) { StemModel.entries.filter { it.installed(context) && it.fits(context) } }
     val best = remember(fetched) { StemModel.best(context) }
     val settings = state.settings
     val list = songs
@@ -53,11 +50,9 @@ fun StemsPage(state: AppState, vm: MainViewModel) {
         item { SectionTitle(stringResource(R.string.stems_page_model)) }
         item {
             Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(settings.stemsModel == "auto", { vm.settings { it.copy(stemsModel = "auto") } }, { Text(stringResource(R.string.stems_page_auto)) })
-                    installed.forEach { m -> FilterChip(settings.stemsModel == m.id, { vm.settings { it.copy(stemsModel = m.id) } }, { Text(modelName(m), maxLines = 1) }) }
-                }
+                FilterChip(settings.stemsModel == "auto", { vm.settings { it.copy(stemsModel = "auto") } }, { Text(stringResource(R.string.stems_page_auto)) })
                 if (best != null) Text(stringResource(R.string.stems_page_auto_text, modelName(best)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                StemModelList(state, vm, Modifier.padding(top = 8.dp))
             }
         }
         item { SectionTitle(stringResource(R.string.stems_page_battery)) }

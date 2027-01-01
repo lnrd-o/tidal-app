@@ -63,7 +63,7 @@ fun DjStrip(modifier: Modifier = Modifier) {
 private fun DjHeader(ui: DjUi, tint: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.djai_name), Modifier.background(tint).padding(horizontal = 6.dp, vertical = 2.dp),
-            fontFamily = AppFonts.body, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = MaterialTheme.colorScheme.surface)
+            fontFamily = AppFonts.body, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = MaterialTheme.colorScheme.surface)
         Spacer(Modifier.width(10.dp))
         Text(when (ui.phase) {
             DjPhase.WAITING -> if (ui.album) stringResource(R.string.djai_album)
@@ -98,7 +98,7 @@ private fun DjHeader(ui: DjUi, tint: Color) {
         if (ui.keyOut != null && ui.keyIn != null) {
             Spacer(Modifier.width(10.dp))
             Text(stringResource(if (ui.keyScore >= .8) R.string.djai_keys_match else if (ui.keyScore >= .5) R.string.djai_keys_near else R.string.djai_keys_clash),
-                fontFamily = AppFonts.body, fontSize = 10.sp, color = tint.copy(alpha = .55f))
+                fontFamily = AppFonts.body, fontSize = 11.sp, color = tint.copy(alpha = .55f))
         }
         if (energy.isNotEmpty()) {
             Spacer(Modifier.width(14.dp))
@@ -106,15 +106,15 @@ private fun DjHeader(ui: DjUi, tint: Color) {
         }
         if (ui.kind == MixKind.BEAT && abs(ui.speed - 1.0) > .0005) {
             Spacer(Modifier.weight(1f))
-            Text(stringResource(R.string.djai_speed, "%+.1f".format((ui.speed - 1.0) * 100)), fontFamily = AppFonts.mono, fontSize = 10.sp, color = tint.copy(alpha = .55f))
+            Text(stringResource(R.string.djai_speed, "%+.1f".format((ui.speed - 1.0) * 100)), fontFamily = AppFonts.mono, fontSize = 11.sp, color = tint.copy(alpha = .55f))
         }
     }
     ui.changed?.let { title ->
         Text(stringResource(R.string.djai_changed, title, "%.0f".format((ui.changedMatch ?: 0.0) * 100)), Modifier.padding(top = 6.dp), fontFamily = AppFonts.body, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = tint, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
-    if (ui.effects.isNotEmpty()) Text(stringResource(R.string.djai_effects, ui.effects), Modifier.padding(top = 4.dp), fontFamily = AppFonts.body, fontSize = 10.sp, letterSpacing = 1.2.sp, color = tint.copy(alpha = .8f))
+    if (ui.effects.isNotEmpty()) Text(stringResource(R.string.djai_effects, ui.effects), Modifier.padding(top = 4.dp), fontFamily = AppFonts.body, fontSize = 11.sp, letterSpacing = 1.2.sp, color = tint.copy(alpha = .8f))
     ui.match?.let { match ->
-        Text(stringResource(R.string.djai_match, "%.0f".format(match * 100)), Modifier.padding(top = 4.dp), fontFamily = AppFonts.body, fontSize = 10.sp, color = tint.copy(alpha = .55f))
+        Text(stringResource(R.string.djai_match, "%.0f".format(match * 100)), Modifier.padding(top = 4.dp), fontFamily = AppFonts.body, fontSize = 11.sp, color = tint.copy(alpha = .55f))
     }
 }
 
@@ -128,8 +128,8 @@ private fun DjLanes(ui: DjUi, tint: Color) {
     val labelWidth = 22.dp
     Row(Modifier.fillMaxWidth()) {
         Column(Modifier.width(labelWidth).height(LANES_HEIGHT), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(stringResource(R.string.djai_lane_out), fontFamily = AppFonts.mono, fontSize = 8.sp, color = tint.copy(alpha = .55f))
-            Text(stringResource(R.string.djai_lane_in), fontFamily = AppFonts.mono, fontSize = 8.sp, color = tint.copy(alpha = .55f))
+            Text(stringResource(R.string.djai_lane_out), fontFamily = AppFonts.mono, fontSize = 11.sp, color = tint.copy(alpha = .55f))
+            Text(stringResource(R.string.djai_lane_in), fontFamily = AppFonts.mono, fontSize = 11.sp, color = tint.copy(alpha = .55f))
         }
         Column(Modifier.weight(1f)) {
             Canvas(Modifier.fillMaxWidth().height(LANES_HEIGHT).testTag("djai-lanes")) {
@@ -169,7 +169,7 @@ private fun DjLanes(ui: DjUi, tint: Color) {
                 drawRect(tint.copy(alpha = .65f), Offset(swapX - .5.dp.toPx(), 0f), Size(1.dp.toPx(), size.height))
             }
             Text(stringResource(R.string.djai_swap), Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = TextAlign.Center,
-                fontFamily = AppFonts.mono, fontSize = 8.sp, letterSpacing = 1.sp, color = tint.copy(alpha = .55f))
+                fontFamily = AppFonts.mono, fontSize = 11.sp, letterSpacing = 1.sp, color = tint.copy(alpha = .55f))
         }
     }
 }

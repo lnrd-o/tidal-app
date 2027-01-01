@@ -152,10 +152,10 @@ fun SpectrumAnalyzer(
             }
         }
         // The frequency axis: each label sits where its frequency falls on the logarithmic scale of the columns.
-        if (readout && style.axis) BoxWithConstraints(Modifier.fillMaxWidth().padding(start = if (showScale) 34.dp else 0.dp).padding(top = 6.dp).height(14.dp)) {
+        if (readout && style.axis) BoxWithConstraints(Modifier.fillMaxWidth().padding(start = if (showScale) 34.dp else 0.dp).padding(top = 6.dp).height(18.dp)) {
             listOf(50f, 100f, 200f, 500f, 1000f, 2000f, 5000f, 10000f, 20000f).filter { it < nyquist }.forEach { hz ->
                 val fraction = (ln(hz / LOW_HZ) / ln(nyquist / LOW_HZ)).coerceIn(0f, 1f)
-                Text(if (hz >= 1000) "${(hz / 1000).toInt()}k" else hz.toInt().toString(), Modifier.offset(x = maxWidth * fraction - 8.dp), fontFamily = AppFonts.mono, fontSize = 9.sp, color = color.copy(alpha = .5f))
+                Text(if (hz >= 1000) "${(hz / 1000).toInt()}k" else hz.toInt().toString(), Modifier.offset(x = maxWidth * fraction - 8.dp), fontFamily = AppFonts.mono, fontSize = 11.sp, color = color.copy(alpha = .5f))
             }
         }
         if (readout) Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -172,7 +172,7 @@ private fun DecibelScale(color: Color, modifier: Modifier) {
     BoxWithConstraints(modifier) {
         listOf(0, -20, -40, -60).forEach { db ->
             val fraction = (-db) / 84f
-            Text(if (db == 0) "0 dB" else "$db", Modifier.offset(y = maxHeight * fraction - 6.dp), fontFamily = AppFonts.mono, fontSize = 8.sp, color = color.copy(alpha = .45f))
+            Text(if (db == 0) "0 dB" else "$db", Modifier.offset(y = maxHeight * fraction - 6.dp), fontFamily = AppFonts.mono, fontSize = 11.sp, color = color.copy(alpha = .45f))
         }
     }
 }

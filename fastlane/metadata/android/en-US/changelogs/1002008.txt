@@ -1,0 +1,2 @@
+- Every stem model is listed with what can be done with it on this phone: use it, download it, delete it, or why it does not run here. Before, the downloads showed only while no model was installed.
+- A model can be picked for one song, and a song can be separated again with another model. The stems that it has stay until the new ones are ready.

@@ -2,10 +2,9 @@ package io.github.lnrdo.mytidal
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import io.github.lnrdo.mytidal.ui.SYSTEM_THEME
-import io.github.lnrdo.mytidal.ui.appThemes
-import io.github.lnrdo.mytidal.ui.migrateTheme
-import io.github.lnrdo.mytidal.ui.themeFor
+import io.github.lnrdo.mytidal.ui.AppDesign
+import io.github.lnrdo.mytidal.ui.DarkTheme
+import io.github.lnrdo.mytidal.ui.LightTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,11 +18,11 @@ class ThemesTest {
 
     @Test fun theThemeHasReadableText() {
         val failures = mutableListOf<String>()
-        for (theme in appThemes) {
+        for (theme in listOf(DarkTheme, LightTheme)) {
             val scheme = theme.scheme
             fun check(name: String, foreground: Color, background: Color, minimum: Double) {
                 val ratio = contrast(foreground, background)
-                if (ratio < minimum) failures += "${theme.id}: $name is %.2f, below %.1f".format(ratio, minimum)
+                if (ratio < minimum) failures += "${if (theme.dark) "dark" else "light"}: $name is %.2f, below %.1f".format(ratio, minimum)
             }
             check("text on the background", scheme.onBackground, scheme.background, 7.0)
             check("secondary text on the background", scheme.onSurfaceVariant, scheme.background, 4.5)
@@ -36,18 +35,17 @@ class ThemesTest {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
-    @Test fun theFirstThemeIsTheDarkSquareOne() {
-        assertEquals("dark", appThemes.first().id)
-        assertTrue(appThemes.all { it.dark })
-        assertTrue(appThemes.first().scheme.background.luminance() < .1f)
-        assertEquals(0, appThemes.first().radius)
+    @Test fun theDarkThemeIsDarkAndTheLightOneIsLight() {
+        assertTrue(DarkTheme.dark && DarkTheme.scheme.background.luminance() < .1f)
+        assertTrue(!LightTheme.dark && LightTheme.scheme.background.luminance() > .8f)
     }
 
-    @Test fun everyIdGivesTheDarkTheme() {
-        assertEquals("dark", themeFor(SYSTEM_THEME, systemDark = false).id)
-        assertEquals("dark", themeFor("light", systemDark = true).id)
-        assertEquals("dark", themeFor("missing", systemDark = false).id)
-        assertEquals("dark", migrateTheme("light", "paper"))
-        assertEquals("dark", migrateTheme("cyberpunk", null))
+    @Test fun theDesignOfOlderSettingsIsKept() {
+        assertEquals("square", AppDesign.kept(null, rounded = false))
+        assertEquals("rounded", AppDesign.kept(null, rounded = true))
+        // A design that was chosen stands, and one that is not known falls back to what the old switch said.
+        assertEquals("square", AppDesign.kept("square", rounded = true))
+        assertEquals("rounded", AppDesign.kept("missing", rounded = true))
+        for (design in AppDesign.entries) assertEquals(design, AppDesign.of(AppDesign.kept(design.id, rounded = false)))
     }
 }

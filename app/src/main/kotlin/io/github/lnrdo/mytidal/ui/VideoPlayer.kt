@@ -238,7 +238,7 @@ fun VideoPlayerOverlay(release: Release, offline: Boolean, quality: String, onQu
                         // The quality: what plays now, and a tap opens the choice.
                         val now = if (playingHeight > 0) "${playingHeight}p" else "—"
                         Text(if (quality == "auto") stringResource(R.string.video_quality_auto_now, now) else now,
-                            Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = .16f)).clickable(role = Role.Button) { qualityMenu = true }
+                            Modifier.clip(MaterialTheme.shapes.extraSmall).background(Color.White.copy(alpha = .16f)).clickable(role = Role.Button) { qualityMenu = true }
                                 .padding(horizontal = 10.dp, vertical = 6.dp).semantics { contentDescription = resources.getString(R.string.video_quality) },
                             color = Color.White, fontFamily = AppFonts.body, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         IconButton(onClick = { fill = !fill }) { Icon(OpenTuneIcons.AspectRatio, stringResource(if (fill) R.string.video_fit else R.string.video_fill), tint = Color.White) }
@@ -287,7 +287,7 @@ private fun VideoSeek(value: Float, buffered: Long, duration: Long, onChange: (F
         thumb = { Box(Modifier.size(14.dp).clip(CircleShape).background(Color.White)) },
         track = { s ->
             val played = ((s.value - s.valueRange.start) / (s.valueRange.endInclusive - s.valueRange.start)).coerceIn(0f, 1f)
-            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = .22f))) {
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White.copy(alpha = .22f))) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(loaded).background(Color.White.copy(alpha = .35f)))
                 Box(Modifier.fillMaxHeight().fillMaxWidth(played).background(Color.White))
             }

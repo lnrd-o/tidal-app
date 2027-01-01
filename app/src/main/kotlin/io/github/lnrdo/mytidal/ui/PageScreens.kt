@@ -179,7 +179,7 @@ fun PageCard(release: Release, modifier: Modifier = Modifier, fill: Boolean = fa
             ReleaseType.VIDEO -> listOf(release.artist, release.subtitle).filter(String::isNotBlank).joinToString(" · ")
             else -> release.artist.ifBlank { release.subtitle }
         }
-        if (detail.isNotBlank()) Text(detail, Modifier.padding(top = 3.dp), fontFamily = AppFonts.body, fontSize = 10.sp, lineHeight = 15.sp,
+        if (detail.isNotBlank()) Text(detail, Modifier.padding(top = 3.dp), fontFamily = AppFonts.body, fontSize = 11.sp, lineHeight = 15.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (release.type == ReleaseType.MIX) 2 else 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -194,7 +194,7 @@ fun QualityBadges(tags: List<String>, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         labels.forEach { label ->
             Text(label, Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, androidx.compose.ui.graphics.RectangleShape).padding(horizontal = 6.dp, vertical = 2.dp),
-                fontFamily = AppFonts.body, fontSize = 9.sp, lineHeight = 12.sp, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                fontFamily = AppFonts.body, fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -59,6 +59,10 @@ enum class StemModel(val id: String, val file: String, val frames: Int, val bins
         fun best(context: Context): StemModel? {
             return listOf(SCNET, BOTH, SPLEETER, OPEN_UNMIX).firstOrNull { it.installed(context) && it.fits(context) }
         }
+
+        /** The best model that the device could run, whether or not it is installed. */
+        fun recommended(context: Context): StemModel = if (SCNET.fits(context)) SCNET else BOTH
+
         /** The two parts of SCNet, as tools/model/export_scnet_two.py writes them. */
         fun partsFolder(context: Context) = File(File(context.filesDir, "stems"), "scnet_two")
 

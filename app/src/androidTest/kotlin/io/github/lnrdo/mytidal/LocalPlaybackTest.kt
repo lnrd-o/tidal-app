@@ -158,19 +158,17 @@ class LocalPlaybackTest {
         for (hidden in listOf("Wi-Fi audio quality", "Mobile audio quality", "Autoplay", "Volume normalization", "Offline mode", "Download over mobile data", "Download saved tracks", "Download played tracks", "Audio output", "Keep saved tracks offline"))
             compose.onAllNodesWithText(hidden).assertCountEquals(0)
         // The update check can be turned off.
+        compose.onNode(hasText("About") and hasClickAction()).performClick()
         list.performScrollToNode(hasText("Check for updates"))
         compose.onNode(hasText("Check for updates") and hasClickAction()).performClick()
         compose.waitUntil(5_000) { !model.state.value.settings.checkUpdates }
         compose.onNode(hasText("Check for updates") and hasClickAction()).performClick()
         compose.waitUntil(5_000) { model.state.value.settings.checkUpdates }
-        // Experimental is a section of the list and not a page, so its rows show without a tap.
-        list.performScrollToNode(hasText("Experimental"))
-        list.performScrollToNode(hasText("Equalizer"))
-        compose.onNodeWithText("Equalizer").assertIsDisplayed()
-        list.performScrollToNode(hasText("ListenBrainz"))
-        compose.onNodeWithText("ListenBrainz").assertIsDisplayed()
         list.performScrollToNode(hasText("Licenses"))
         compose.onNodeWithText("No ads, analytics or tracking. Streaming is provided by TIDAL.").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNode(hasText("Account") and hasClickAction()).performClick()
+        compose.onNodeWithText("ListenBrainz").assertIsDisplayed()
     }
 
     @Test fun theAvoidRepeatsPageListsTheExcludedTracksAndIncludesOneOnRequest() {
@@ -179,6 +177,7 @@ class LocalPlaybackTest {
         compose.runOnIdle { model.settings { it.copy(avoidRepeatHours = 24) } }
         try {
             compose.onNodeWithContentDescription("Settings").performClick()
+            compose.onNode(hasText("Playback and D'JAI") and hasClickAction()).performClick()
             compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Avoid repeats"))
             compose.onNode(hasText("Avoid repeats") and hasClickAction()).performClick()
             // Section labels are drawn in capitals.
@@ -205,6 +204,7 @@ class LocalPlaybackTest {
         app.library.recordPlay(track, 40_000)
         try {
             compose.onNodeWithContentDescription("Settings").performClick()
+            compose.onNode(hasText("Listening and backup") and hasClickAction()).performClick()
             compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Listening statistics"))
             compose.onNode(hasText("Listening statistics") and hasClickAction()).performClick()
             compose.onNodeWithTag("stats-range").assertIsDisplayed()
@@ -231,6 +231,7 @@ class LocalPlaybackTest {
 
     @Test fun theLicencesOpenAsAListAndEachDocumentOnItsOwnPage() {
         compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNode(hasText("About") and hasClickAction()).performClick()
         compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Licenses"))
         compose.onNode(hasText("Licenses") and hasClickAction()).performClick()
         // One row for OpenTune and for each component that it ships, each with its licence.

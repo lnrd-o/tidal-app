@@ -53,12 +53,12 @@ fun KneePlot(flavor: Flavor, glue: Float) {
     val ink = MaterialTheme.colorScheme.onSurface
     val dim = ink.copy(alpha = .5f)
     val smooth = remember { floatArrayOf(-100f, 0f) }
-    val label = TextStyle(fontFamily = AppFonts.mono, fontSize = 9.sp, color = dim)
+    val label = TextStyle(fontFamily = AppFonts.mono, fontSize = 11.sp, color = dim)
     val elzar = DjMix.mixer.elzar
     frame
     val reduction = elzar.reductionDb
     Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
-        Text(stringResource(R.string.elzar_knee).uppercase(), fontFamily = AppFonts.body, fontSize = 10.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.elzar_knee).uppercase(), fontFamily = AppFonts.body, fontSize = 11.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Canvas(Modifier.fillMaxWidth().aspectRatio(1.15f).padding(top = 8.dp)) {
             frame
             val margin = 26.dp.toPx()
@@ -119,6 +119,6 @@ fun KneePlot(flavor: Flavor, glue: Float) {
             } else smooth[0] = -100f
         }
         Text(stringResource(R.string.elzar_knee_readout, "%.1f".format(knee.thresholdDb), "%.1f".format(knee.ratio), "%.0f".format(knee.kneeDb), "%.0f".format(knee.angleDegrees), "%.1f".format(max(0f, reduction))),
-            Modifier.padding(top = 6.dp), fontFamily = AppFonts.mono, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Modifier.padding(top = 6.dp), fontFamily = AppFonts.mono, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -1,5 +1,6 @@
 package io.github.lnrdo.mytidal.stems
 
+import android.net.Uri
 import io.github.lnrdo.mytidal.OpenTuneApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
@@ -54,6 +56,27 @@ class StemDownloader(private val app: OpenTuneApp) {
 
     /** The bytes that [model] takes on the device, as the release says. */
     fun size(model: StemModel): Long = entries(model).sumOf { it.size }
+
+    /** The bytes of [model] that are not on the device yet. */
+    fun missing(model: StemModel): Long = entries(model).filter { File(File(app.filesDir, "stems"), it.path).length() != it.size }.sumOf { it.size }
+
+    /** Installs the file at [uri] as [model]. The file takes its place only when it is whole. */
+    suspend fun import(model: StemModel, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val target = model.path(app).also { it.parentFile?.mkdirs() }
+        val part = File(target.path + ".import")
+        runCatching {
+            (app.contentResolver.openInputStream(uri) ?: throw IOException("no file")).use { input -> part.outputStream().use { input.copyTo(it) } }
+            if (part.length() < 1_000_000 || !part.renameTo(target)) throw IOException("not a model")
+        }.onFailure { part.delete() }.onSuccess { count.value += 1 }.isSuccess
+    }
+
+    /** Deletes the files of [model]. The stems that it made stay. */
+    suspend fun delete(model: StemModel) = withContext(Dispatchers.IO) {
+        model.path(app).delete()
+        if (model == StemModel.SCNET) StemModel.partsFolder(app).deleteRecursively()
+        entries(model).forEach { entry -> File(File(app.filesDir, "stems"), entry.path).let { it.delete(); File(it.path + ".part").delete() } }
+        count.value += 1
+    }
 
     fun start(model: StemModel) {
         if (job?.isActive == true) return

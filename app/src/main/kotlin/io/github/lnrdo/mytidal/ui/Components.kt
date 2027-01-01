@@ -92,7 +92,7 @@ fun TrackArtwork(track: Track, description: String?, modifier: Modifier = Modifi
 @Composable
 fun LocalBadge(modifier: Modifier = Modifier) {
     Text(stringResource(R.string.label_local).uppercase(), modifier.border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.ui.graphics.RectangleShape).padding(horizontal = 4.dp, vertical = 1.dp),
-        fontFamily = AppFonts.body, fontSize = 9.sp, lineHeight = 12.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        fontFamily = AppFonts.body, fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -109,6 +109,14 @@ fun SectionTitle(title: String, action: String? = null, onAction: () -> Unit = {
 /** Three square bars that rise and fall while a track plays. They draw without recomposing. */
 @Composable
 fun PlayingBars(playing: Boolean, modifier: Modifier = Modifier, color: Color = Color.White) {
+    // At rest the bars are only a drawing: no clock runs for them.
+    if (!playing || LocalStill.current) {
+        androidx.compose.foundation.Canvas(modifier.size(18.dp)) {
+            val bar = size.width / 5f
+            for (index in 0..2) drawRect(color, androidx.compose.ui.geometry.Offset(index * bar * 2f, size.height * .75f), androidx.compose.ui.geometry.Size(bar, size.height * .25f))
+        }
+        return
+    }
     val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "playing-bars")
     val a by transition.animateFloat(.25f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(520, easing = androidx.compose.animation.core.LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "a")
     val b by transition.animateFloat(1f, .3f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(430, easing = androidx.compose.animation.core.LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "b")
@@ -193,7 +201,7 @@ fun TrackRow(track: Track, playing: Boolean = false, onPlay: () -> Unit, onMenu:
     }) {
         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).combinedClickable(onClick = onPlay, onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onMenu() })
             .padding(start = 24.dp, end = 8.dp, top = 11.dp, bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (index != null) Text("%02d".format(index + 1), Modifier.width(32.dp), fontFamily = AppFonts.mono, fontSize = 10.sp,
+            if (index != null) Text("%02d".format(index + 1), Modifier.width(32.dp), fontFamily = AppFonts.mono, fontSize = 11.sp,
                 color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             else TrackArtwork(track, null, Modifier.size(48.dp))
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
@@ -205,7 +213,7 @@ fun TrackRow(track: Track, playing: Boolean = false, onPlay: () -> Unit, onMenu:
                     if (known != null) {
                         val saved = stringResource(R.string.dj_saved_description)
                         Text(stringResource(R.string.dj_saved_mark), Modifier.padding(end = 6.dp).border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f)).padding(horizontal = 3.dp)
-                            .semantics { contentDescription = saved }, fontFamily = AppFonts.mono, fontSize = 9.sp, lineHeight = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            .semantics { contentDescription = saved }, fontFamily = AppFonts.mono, fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (track.explicit) {
                         Text("E", Modifier.padding(end = 6.dp).background(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.ui.graphics.RectangleShape).padding(horizontal = 3.dp),
@@ -220,7 +228,7 @@ fun TrackRow(track: Track, playing: Boolean = false, onPlay: () -> Unit, onMenu:
                 if (showDjData && known != null) {
                     val rest = listOfNotNull(known.key?.let(::keyWithNote), known.energy?.let { stringResource(R.string.dj_row_energy, Math.round(it).toInt()) })
                     if (known.bpm != null || rest.isNotEmpty()) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val style = androidx.compose.ui.text.TextStyle(fontFamily = AppFonts.mono, fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f))
+                        val style = androidx.compose.ui.text.TextStyle(fontFamily = AppFonts.mono, fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f))
                         // The tempo blinks at its own beats per minute.
                         known.bpm?.let { Text(stringResource(R.string.dj_row_bpm, Math.round(it).toInt()), Modifier.beatPulse(it), style = style, maxLines = 1) }
                         if (rest.isNotEmpty()) Text((if (known.bpm != null) " \u00B7 " else "") + rest.joinToString(" \u00B7 "), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -237,7 +245,7 @@ fun ReleaseCard(release: Release, onClick: () -> Unit) {
     Column(Modifier.width(152.dp).clickable(onClick = onClick).padding(4.dp)) {
         Artwork(release.artwork, null, Modifier.fillMaxWidth().aspectRatio(1f))
         Text(release.title, Modifier.padding(top = 10.dp), fontFamily = AppFonts.body, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(release.artist.ifBlank { release.subtitle }, Modifier.padding(top = 3.dp), fontFamily = AppFonts.body, fontSize = 10.sp, lineHeight = 15.sp,
+        Text(release.artist.ifBlank { release.subtitle }, Modifier.padding(top = 3.dp), fontFamily = AppFonts.body, fontSize = 11.sp, lineHeight = 15.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -270,7 +278,7 @@ fun SwitchRow(icon: ImageVector, title: String, checked: Boolean, onChange: (Boo
 
 @Composable
 fun UpperLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), modifier, fontFamily = AppFonts.body, fontSize = 10.sp, lineHeight = 16.sp,
+    Text(text.uppercase(), modifier, fontFamily = AppFonts.body, fontSize = 11.sp, lineHeight = 16.sp,
         letterSpacing = 1.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 

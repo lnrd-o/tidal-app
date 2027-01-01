@@ -41,6 +41,11 @@ const val HEADROOM = .5f
 class StemStore(private val context: Context) {
     private val root get() = File(context.filesDir, "stems/tracks").apply { mkdirs() }
 
+    private companion object { const val UNFINISHED = ".new" }
+
+    // What a separation that the system cut short left behind.
+    init { runCatching { root.listFiles()?.filter { it.name.endsWith(UNFINISHED) }?.forEach { it.deleteRecursively() } } }
+
     private fun key(id: String) = MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
     fun folder(id: String) = File(root, key(id))
     fun file(id: String, stem: Stem, channel: Int) = File(folder(id), "${stem.id}_${if (channel == 0) "l" else "r"}.pcm")
@@ -92,12 +97,17 @@ class StemStore(private val context: Context) {
         for (f in folders) { if (total <= limitBytes) break; total -= f.walkTopDown().filter(File::isFile).sumOf { it.length() }; f.deleteRecursively() }
     }
 
-    /** Writes the stems of [track] as the separation hands them over. The song counts as separated only when [finish] is called. */
+    /**
+     * Writes the stems of [track] as the separation hands them over, in a folder of their own. The song counts as separated only when [finish] is called: until
+     * then the stems that it had stay as they are.
+     */
     inner class Writer(private val track: Track, private val model: String) : StemSink {
         private val id = track.id
+        private val target = folder(id)
+        private val work = File(target.path + UNFINISHED)
         // The folder is made once, empty: making it again for each file would delete the files that were already open.
-        private val streams = folder(id).also { it.deleteRecursively(); it.mkdirs() }.let { _ ->
-            Array(4) { s -> Array(2) { c -> BufferedOutputStream(FileOutputStream(file(id, Stem.entries[s], c)), 1 shl 16) } }
+        private val streams = work.also { it.deleteRecursively(); it.mkdirs() }.let { _ ->
+            Array(4) { s -> Array(2) { c -> BufferedOutputStream(FileOutputStream(File(work, file(id, Stem.entries[s], c).name)), 1 shl 16) } }
         }
         private var length = 0
         private var buffer = ByteArray(1 shl 16)
@@ -116,14 +126,16 @@ class StemStore(private val context: Context) {
             fun clean(value: String?) = value.orEmpty().replace('\n', ' ').replace('\r', ' ')
             // Read before buildString: inside it, "length" would be the length of the text being built.
             val samples = length
-            meta(id).writeText(buildString {
+            File(work, meta(id).name).writeText(buildString {
                 append("gain=${1f / HEADROOM}\n")
                 append("length=$samples\nmodel=$model\ncreated=${System.currentTimeMillis()}\n")
                 append("id=${clean(track.id)}\ntitle=${clean(track.title)}\nartist=${clean(track.artist)}\nalbum=${clean(track.album)}\nalbumId=${clean(track.albumId)}\n")
                 append("artistId=${clean(track.artistId)}\nartwork=${clean(track.artwork)}\ndurationMs=${track.durationMs}\nlocalUri=${clean(track.localUri)}\n")
             })
+            target.deleteRecursively()
+            if (!work.renameTo(target)) throw java.io.IOException("the stems could not be moved into place")
         }
-        fun abort() { runCatching { streams.forEach { s -> s.forEach { it.close() } } }; delete(id) }
+        fun abort() { runCatching { streams.forEach { s -> s.forEach { it.close() } } }; work.deleteRecursively() }
     }
 }
 

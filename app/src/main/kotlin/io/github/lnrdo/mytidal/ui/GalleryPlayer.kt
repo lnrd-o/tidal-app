@@ -4,7 +4,6 @@ import android.content.Context
 import android.media.AudioManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -35,7 +34,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
@@ -75,9 +73,6 @@ import io.github.lnrdo.mytidal.core.dj.CueKind
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.request.crossfade
 import io.github.lnrdo.mytidal.R
 import io.github.lnrdo.mytidal.core.Track
 import io.github.lnrdo.mytidal.core.formatDuration
@@ -92,7 +87,7 @@ import kotlin.math.absoluteValue
 fun PlayControl(playing: Boolean, buffering: Boolean = false, size: Dp = 72.dp, tint: Color = Color.White, onClick: () -> Unit) {
     val description = stringResource(if (playing) R.string.player_pause else R.string.player_play)
     // A white square in the classic design, a white circle in the rounded one.
-    val shape = if (LocalRound.current) androidx.compose.foundation.shape.CircleShape else RectangleShape
+    val shape = if (LocalDesign.current.round) androidx.compose.foundation.shape.CircleShape else RectangleShape
     Box(Modifier.size(size).clip(shape).background(tint).clickable(onClick = onClick).semantics { contentDescription = description; role = Role.Button }, contentAlignment = Alignment.Center) {
         if (buffering) CircularProgressIndicator(Modifier.size(size * .35f), color = Color.Black, strokeWidth = 2.dp)
         else Icon(if (playing) OpenTuneIcons.PauseSolid else OpenTuneIcons.PlaySolid, null, Modifier.size(size * .42f), tint = Color.Black)
@@ -115,8 +110,8 @@ fun MiniPlayer(state: PlaybackState, position: State<Long>, onOpen: () -> Unit, 
     val shown by animateFloatAsState(if (dragging) offset else 0f, spring(stiffness = Spring.StiffnessMedium), label = "mini-player-swipe")
     val stop = stringResource(R.string.player_stop)
     // In the rounded design the mini player floats: a pill of glass over the page, with room around it.
-    val round = LocalRound.current
-    val pill = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
+    val round = LocalDesign.current.round
+    val pill = MaterialTheme.shapes.large
     Box(Modifier.testTag("mini-player").then(if (round) Modifier.padding(horizontal = 10.dp, vertical = 6.dp) else Modifier).onSizeChanged { width = it.width.coerceAtLeast(1) }
         .graphicsLayer { translationX = shown; alpha = 1f - .7f * (shown.absoluteValue / width).coerceIn(0f, 1f) }
         .semantics { customActions = listOf(CustomAccessibilityAction(stop) { onDismiss(); true }) }
@@ -176,10 +171,10 @@ fun NowPlayingScreen(
     onDownload: (Track) -> Unit = {},
 ) {
     val track = state.playback.track ?: return
-    if (state.settings.rounded) { NowPlayingRounded(state, vm, onClose, onQueue, onMenu, onAlbum, onArtist, onCredits, initialLyrics, onDownload); return }
+    if (LocalDesign.current.round) { NowPlayingRounded(state, vm, onClose, onQueue, onMenu, onAlbum, onArtist, onCredits, initialLyrics, onDownload); return }
     // The classic player is a dark stage for the cover, also when the app is light: it is drawn in the dark scheme.
     if (!LocalAppTheme.current.dark) {
-        val stage = appThemes.first()
+        val stage = DarkTheme
         CompositionLocalProvider(LocalAppTheme provides stage) {
             MaterialTheme(colorScheme = stage.scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
                 NowPlayingScreen(state, vm, onClose, onQueue, onMenu, onAlbum, onArtist, onCredits, initialLyrics, onDownload)
@@ -235,16 +230,19 @@ fun NowPlayingScreen(
             }, onDragCancel = { total = 0f }) { _, amount -> total += amount }
         }) {
             // The cover, blurred, gives the screen its colour.
-            Crossfade(track.artwork, animationSpec = tween(400), label = "player-backdrop") { art ->
-                AsyncImage(ImageRequest.Builder(context).data(art).crossfade(false).build(), null,
-                    Modifier.fillMaxSize().blur(60.dp).graphicsLayer { alpha = .5f; scaleX = 1.4f; scaleY = 1.4f }, contentScale = ContentScale.Crop)
-            }
+            SoftCover(track.artwork, Modifier.fillMaxSize().graphicsLayer { alpha = .5f })
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x66000000), Color(0xAA000000), Color(0xF0090909)))))
             if (state.settings.adaptColor) Box(Modifier.fillMaxSize().background(accent.copy(alpha = .14f)))
 
-            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+            // Held upright, the cover reaches the top of the screen from edge to edge, or the top stays black behind the notifications.
+            val screen = androidx.compose.ui.platform.LocalConfiguration.current
+            val upright = screen.screenHeightDp > screen.screenWidthDp && screen.smallestScreenWidthDp < 600
+            val edge = upright && state.settings.coverEdge
+            if (upright && !edge) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Color.Black))
+            BoxWithConstraints(Modifier.fillMaxSize().then(if (edge) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)) else Modifier.safeDrawingPadding())) {
                 val landscape = maxWidth > maxHeight && maxWidth >= 480.dp
-                val scale = 1f
+                // What lies over the cover at its top: the status bar and the row of buttons.
+                val underTop = if (edge) Modifier.statusBarsPadding().padding(top = 56.dp) else Modifier
                 // Air between the rows of the panel: none to spare on a short screen, more on a tall one, so that the foot of the player is not crowded.
                 val air = if (landscape) 0.dp else ((maxHeight - 700.dp) / 6).coerceIn(4.dp, 18.dp)
 
@@ -254,12 +252,13 @@ fun NowPlayingScreen(
                             (fadeIn(tween(260)) + slideInVertically(spring(dampingRatio = .85f, stiffness = 420f)) { if (targetState) it / 8 else -it / 10 } + scaleIn(tween(260), if (targetState) .96f else 1.04f)) togetherWith
                                 (fadeOut(tween(160)) + scaleOut(tween(200), if (targetState) 1.04f else .96f))
                         }, label = "cover-lyrics") { showLyrics ->
-                            if (showLyrics) LyricsPanel(state, vm, Modifier.fillMaxSize().padding(horizontal = 24.dp).testTag("lyrics"))
-                            else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (showLyrics) LyricsPanel(state, vm, Modifier.fillMaxSize().then(underTop).padding(horizontal = 24.dp).testTag("lyrics"))
+                            else Box(Modifier.fillMaxSize(), contentAlignment = if (edge) Alignment.TopCenter else Alignment.Center) {
+                                val room = if (edge) Modifier.fillMaxWidth().height(coverSize) else Modifier.size(coverSize)
                                 val pager = rememberPagerState(initialPage = currentIndex) { queue.size }
                                 LaunchedEffect(currentIndex) { if (pager.currentPage != currentIndex && currentIndex in queue.indices) pager.animateScrollToPage(currentIndex, animationSpec = spring(stiffness = 500f)) }
                                 LaunchedEffect(pager.settledPage) { if (pager.settledPage != currentIndex && pager.settledPage in queue.indices) vm.jumpTo(pager.settledPage) }
-                                HorizontalPager(pager, Modifier.size(coverSize + 24.dp).graphicsLayer { scaleX = scale; scaleY = scale }.testTag("cover-pager"), pageSpacing = 16.dp, beyondViewportPageCount = 1) { page ->
+                                HorizontalPager(pager, (if (edge) room else Modifier.size(coverSize + 24.dp)).testTag("cover-pager"), pageSpacing = if (edge) 0.dp else 16.dp, beyondViewportPageCount = 1) { page ->
                                     val pageTrack = queue.getOrNull(page) ?: track
                                     val distance = ((pager.currentPage - page) + pager.currentPageOffsetFraction).absoluteValue
                                     var heart by remember { mutableIntStateOf(0) }
@@ -273,13 +272,13 @@ fun NowPlayingScreen(
                                                 onLongPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onCredits(pageTrack) },
                                             )
                                         }, contentAlignment = Alignment.Center) {
-                                        TrackArtwork(pageTrack, stringResource(R.string.player_artwork, pageTrack.album), Modifier.size(coverSize))
-                                        if (page == currentIndex) { CoverShade(Modifier.size(coverSize)); CoverAnimation(state, accent, Modifier.size(coverSize)) }
+                                        TrackArtwork(pageTrack, stringResource(R.string.player_artwork, pageTrack.album), room)
+                                        if (page == currentIndex) { CoverShade(room); CoverAnimation(state, accent, room, underTop) }
                                         HeartBurst(heart)
                                         // The time to the next transition, on the cover of the song that plays.
-                                        if (page == currentIndex) Box(Modifier.size(coverSize), contentAlignment = Alignment.BottomEnd) { TransitionCountdown() }
+                                        if (page == currentIndex) Box(room, contentAlignment = Alignment.BottomEnd) { TransitionCountdown() }
                                         // The load of the app, for debugging.
-                                        if (page == currentIndex && state.settings.djLoadOverlay) Box(Modifier.size(coverSize), contentAlignment = Alignment.TopStart) { LoadOverlay() }
+                                        if (page == currentIndex && state.settings.djLoadOverlay) Box(room.then(underTop), contentAlignment = Alignment.TopStart) { LoadOverlay() }
                                     }
                                 }
                             }
@@ -321,7 +320,7 @@ fun NowPlayingScreen(
                                     stringResource(when (state.playback.repeat) { Player.REPEAT_MODE_ONE -> R.string.player_repeat_one; Player.REPEAT_MODE_ALL -> R.string.player_repeat_all; else -> R.string.player_repeat_off }),
                                     state.playback.repeat != Player.REPEAT_MODE_OFF) { vm.toggleRepeat(); poke() }
                             }
-                            Row(Modifier.fillMaxWidth().padding(top = 2.dp + air / 2, bottom = 12.dp + air), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().padding(top = 2.dp + air / 2, bottom = 12.dp + air), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val timerOn = state.sleepEndsAt > 0 || state.sleepAtTrackEnd
                                 TextTool(OpenTuneIcons.Lyrics, stringResource(R.string.player_lyrics), lyrics) { lyrics = !lyrics; poke() }
                                 TextTool(OpenTuneIcons.Timer, stringResource(R.string.player_timer_label), timerOn) { timer = true }
@@ -347,16 +346,18 @@ fun NowPlayingScreen(
                         Box(Modifier.verticalScroll(rememberScrollState())) { panelContent(Modifier.fillMaxWidth()) }
                     }
                 } else Column(Modifier.fillMaxSize()) {
-                    Spacer(Modifier.height(56.dp))
+                    if (!edge) Spacer(Modifier.height(56.dp))
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        coverContent(minOf(maxWidth - 56.dp, maxHeight - 24.dp).coerceIn(96.dp, 720.dp))
+                        coverContent(if (edge) minOf(maxWidth, maxHeight) else minOf(maxWidth - 56.dp, maxHeight - 24.dp).coerceIn(96.dp, 720.dp))
+                        // The buttons and the clock stay readable over a light cover.
+                        if (edge && !lyrics) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(132.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .6f), Color.Transparent))))
                     }
                     panelContent(Modifier.fillMaxWidth())
                 }
 
                 // Top: the quality badge, which opens the signal path, with the share and menu actions.
                 AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), enter = fadeIn(tween(140)) + slideInVertically(tween(180)) { -it / 2 }, exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { -it / 2 }) {
-                    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.then(if (edge) Modifier.statusBarsPadding() else Modifier).fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         // Both sides are 144 dp wide, so the badge sits in the exact middle.
                         Box(Modifier.width(144.dp)) { IconButton(onClick = onClose) { Icon(OpenTuneIcons.KeyboardArrowDown, stringResource(R.string.player_close), Modifier.size(26.dp), tint = Color.White) } }
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { QualityBadge(state.playback.quality, Modifier.wrapContentWidth(unbounded = true), spatial = state.settings.spatialMode != "off", onClick = { path = true; poke() }) }
@@ -416,19 +417,21 @@ private fun ToggleIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, de
     IconButton(onClick, Modifier.size(44.dp)) { Icon(icon, description, Modifier.size(20.dp), tint = if (on) Color.White else Color.White.copy(alpha = .4f)) }
 }
 
-/** A small tool with an icon and a label. */
+/** A tool: an icon over its label. The tools of the row share its width. */
 @Composable
-private fun TextTool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, marker: Color? = null, markerLabel: String? = null, onClick: () -> Unit) {
-    Row(Modifier.clickable(role = Role.Button, onClick = onClick).border(1.dp, if (on) Color.White else Color.White.copy(alpha = .2f), RectangleShape).background(if (on) Color.White.copy(alpha = .12f) else Color.Transparent).padding(horizontal = 9.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(15.dp), tint = if (on) Color.White else Color.White.copy(alpha = .7f))
-        Spacer(Modifier.width(6.dp))
-        Text(label, fontFamily = AppFonts.body, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (on) Color.White else Color.White.copy(alpha = .7f), maxLines = 1)
-        // A small square that says where the rhythm model runs.
-        if (marker != null) {
-            Spacer(Modifier.width(6.dp))
-            Box(Modifier.size(8.dp).background(marker).then(if (markerLabel != null) Modifier.semantics { contentDescription = markerLabel } else Modifier))
+private fun RowScope.TextTool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, marker: Color? = null, markerLabel: String? = null, onClick: () -> Unit) {
+    val ink = if (on) Color.White else Color.White.copy(alpha = .7f)
+    Column(Modifier.weight(1f).height(52.dp).clickable(role = Role.Button, onClick = onClick).border(1.dp, if (on) Color.White else Color.White.copy(alpha = .18f), RectangleShape)
+        .background(if (on) Color.White.copy(alpha = .12f) else Color.Transparent), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(18.dp), tint = ink)
+            // A small square that says where the rhythm model runs.
+            if (marker != null) {
+                Spacer(Modifier.width(4.dp))
+                Box(Modifier.size(6.dp).background(marker).then(if (markerLabel != null) Modifier.semantics { contentDescription = markerLabel } else Modifier))
+            }
         }
+        Text(label, Modifier.padding(top = 4.dp), fontFamily = AppFonts.body, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -459,7 +462,7 @@ private fun UpNext(state: AppState, vm: MainViewModel, onQueue: () -> Unit) {
             } else Row(Modifier.fillMaxSize().clickable(onClick = onQueue).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TrackArtwork(item, null, Modifier.size(40.dp))
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(stringResource(R.string.player_up_next).uppercase(), fontFamily = AppFonts.body, fontSize = 9.sp, letterSpacing = 1.4.sp, color = Color.White.copy(alpha = .5f))
+                    Text(stringResource(R.string.player_up_next).uppercase(), fontFamily = AppFonts.body, fontSize = 11.sp, letterSpacing = 1.4.sp, color = Color.White.copy(alpha = .5f))
                     Text(item.title, fontFamily = AppFonts.body, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
                 }
                 Row(Modifier.clickable(role = Role.Button) { vm.next() }.padding(horizontal = 12.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {

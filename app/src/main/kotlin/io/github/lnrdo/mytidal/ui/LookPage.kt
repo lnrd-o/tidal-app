@@ -1,54 +1,115 @@
 package io.github.lnrdo.mytidal.ui
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.lnrdo.mytidal.R
 
-/** The look of the app: the design of the player, the way that the lyrics are shown, and the style of the spectrum. Each choice acts at once. */
+/** The look of the app: its design, light or dark, the top edge of the player, and the styles of the lyrics and of the spectrum. Each choice acts at once. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-fun LookPage(state: AppState, vm: MainViewModel, onEffects: () -> Unit = {}) {
+fun LookPage(state: AppState, vm: MainViewModel, onMore: () -> Unit = {}) {
+    val settings = state.settings
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item { SectionTitle(stringResource(R.string.look_section_design)) }
+        item { DesignPicker(AppDesign.of(settings.design)) { design -> vm.settings { it.copy(design = design.id) } } }
+        item { Picks(listOf("system" to R.string.look_mode_system, "light" to R.string.look_mode_light, "dark" to R.string.look_mode_dark), settings.appearance) { id -> vm.settings { it.copy(appearance = id) } } }
+        item { SwitchRow(OpenTuneIcons.Contrast, stringResource(R.string.look_cover_edge), settings.coverEdge, { value -> vm.settings { it.copy(coverEdge = value) } }, stringResource(R.string.look_cover_edge_text)) }
+        item { SwitchRow(OpenTuneIcons.Tune, stringResource(R.string.settings_adapt_color), settings.adaptColor, { value -> vm.settings { it.copy(adaptColor = value) } }, stringResource(R.string.settings_adapt_color_text)) }
+        item { SectionTitle(stringResource(R.string.look_section_lyrics)) }
+        item { Picks(LyricStyle.entries.map { it.id to it.nameRes }, settings.lyricStyle, LyricStyle.of(settings.lyricStyle).hintRes) { id -> vm.settings { it.copy(lyricStyle = id) } } }
+        item { SectionTitle(stringResource(R.string.look_section_spectrum)) }
+        item { Picks(SpectrumStyle.entries.map { it.id to it.nameRes }, settings.spectrumStyle, SpectrumStyle.of(settings.spectrumStyle).hintRes) { id -> vm.settings { it.copy(spectrumStyle = id) } } }
+        item { Text(stringResource(R.string.look_spectrum_tap), Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { SettingRow(OpenTuneIcons.MoreHoriz, stringResource(R.string.look_more), stringResource(R.string.look_more_text), onMore, trailing = { Icon(OpenTuneIcons.ChevronRight, null) }) }
+    }
+}
+
+/** The designs, each as a small drawing of its player. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DesignPicker(selected: AppDesign, onSelect: (AppDesign) -> Unit) {
+    Column(Modifier.padding(horizontal = 24.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp), maxItemsInEachRow = 3) {
+            for (design in AppDesign.entries) {
+                val on = design == selected
+                val ink = MaterialTheme.colorScheme.onSurface
+                val frame = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                Column(Modifier.weight(1f).widthIn(max = 120.dp).selectable(on, role = Role.RadioButton) { onSelect(design) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Canvas(Modifier.fillMaxWidth().aspectRatio(.62f)) { drawDesign(design, ink, frame, if (on) 2.dp.toPx() else 1.dp.toPx()) }
+                    Text(stringResource(design.nameRes), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                        color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Text(stringResource(selected.hintRes), Modifier.padding(top = 12.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun DrawScope.drawDesign(design: AppDesign, ink: Color, frame: Color, edge: Float) {
+    val w = size.width; val h = size.height
+    val corner = CornerRadius(if (design.round) w * .13f else 0f)
+    fun block(x: Float, y: Float, width: Float, height: Float, alpha: Float, radius: Float = 0f) =
+        drawRoundRect(ink.copy(alpha = alpha), Offset(w * x, h * y), Size(w * width, h * height), CornerRadius(w * radius))
+    drawRoundRect(ink.copy(alpha = .05f), size = size, cornerRadius = corner)
+    clipPath(Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), corner)) }) {
+        when (design) {
+            AppDesign.Square -> {
+                block(0f, 0f, 1f, .6f, .28f)
+                block(.1f, .66f, .5f, .035f, .8f); block(.1f, .72f, .3f, .025f, .4f); block(.1f, .79f, .8f, .008f, .5f)
+                block(.41f, .84f, .18f, .11f, .9f)
+            }
+            AppDesign.Rounded -> {
+                drawRect(Brush.verticalGradient(0f to ink.copy(alpha = .32f), .6f to ink.copy(alpha = .26f), 1f to Color.Transparent, endY = h * .68f), size = Size(w, h * .68f))
+                block(.1f, .64f, .5f, .035f, .8f, .02f); block(.1f, .7f, .3f, .025f, .4f, .02f); block(.1f, .775f, .8f, .018f, .5f, .02f)
+                drawCircle(ink.copy(alpha = .9f), w * .09f, Offset(w * .5f, h * .89f))
+            }
+        }
+    }
+    drawRoundRect(frame, Offset(edge / 2, edge / 2), Size(w - edge, h - edge), corner, style = Stroke(edge))
+}
+
+/** One choice of several, as chips, with what the chosen one does under them. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Picks(options: List<Pair<String, Int>>, selected: String, hint: Int? = null, onSelect: (String) -> Unit) {
+    Column(Modifier.padding(horizontal = 24.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((id, name) in options) FilterChip(selected == id, { onSelect(id) }, { Text(stringResource(name)) }) }
+        if (hint != null) Text(stringResource(hint), Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** What is set once and seldom changed: the image effects, the rate of the animations and the screen of the car. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+fun LookMorePage(state: AppState, vm: MainViewModel, onEffects: () -> Unit) {
     val settings = state.settings
     val most = screenMaxFps()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { SectionTitle(stringResource(R.string.look_section_mode)) }
-        for ((id, name, hint) in listOf(Triple("system", R.string.look_mode_system, R.string.look_mode_system_text), Triple("light", R.string.look_mode_light, R.string.look_mode_light_text),
-            Triple("dark", R.string.look_mode_dark, R.string.look_mode_dark_text))) item(key = "mode-$id") {
-            ChoiceRow(stringResource(name), stringResource(hint), settings.appearance == id) { vm.settings { it.copy(appearance = id) } }
-        }
-        item { SectionTitle(stringResource(R.string.fx_title)) }
-        item { SettingRow(OpenTuneIcons.Contrast, stringResource(R.string.fx_title), stringResource(R.string.fx_summary), onEffects, trailing = { androidx.compose.material3.Icon(OpenTuneIcons.ChevronRight, null) }) }
-        item { SectionTitle(stringResource(R.string.look_section_player)) }
-        item { SwitchRow(OpenTuneIcons.AutoAwesome, stringResource(R.string.look_rounded), settings.rounded, { value -> vm.settings { it.copy(rounded = value) } }, stringResource(R.string.look_rounded_text)) }
-        // Only the rounded player runs its cover to the edges.
-        if (settings.rounded) item { SwitchRow(OpenTuneIcons.Contrast, stringResource(R.string.look_cover_edge), settings.coverEdge, { value -> vm.settings { it.copy(coverEdge = value) } }, stringResource(R.string.look_cover_edge_text)) }
-        item { SectionTitle(stringResource(R.string.look_section_lyrics)) }
-        for (style in LyricStyle.entries) item(key = "lyric-${style.id}") {
-            ChoiceRow(stringResource(style.nameRes), stringResource(style.hintRes), settings.lyricStyle == style.id) { vm.settings { it.copy(lyricStyle = style.id) } }
-        }
-        item { SectionTitle(stringResource(R.string.look_section_spectrum)) }
-        item { Text(stringResource(R.string.look_spectrum_tap), Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        for (style in SpectrumStyle.entries) item(key = "spectrum-${style.id}") {
-            ChoiceRow(stringResource(style.nameRes), stringResource(style.hintRes), settings.spectrumStyle == style.id) { vm.settings { it.copy(spectrumStyle = style.id) } }
-        }
+        item { SettingRow(OpenTuneIcons.Contrast, stringResource(R.string.fx_title), stringResource(R.string.fx_summary), onEffects, trailing = { Icon(OpenTuneIcons.ChevronRight, null) }) }
         item { SectionTitle(stringResource(R.string.look_section_fps)) }
         // The screen's own highest rate first, then the lower ones that save battery.
         item(key = "fps-max") {

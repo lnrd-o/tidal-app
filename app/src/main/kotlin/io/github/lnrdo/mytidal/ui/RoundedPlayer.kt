@@ -37,7 +37,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
@@ -186,7 +185,6 @@ private fun RoundedPlayerBody(
                     tablet -> minOf(maxWidth * .72f, maxHeight - controlsHeight - 160.dp).coerceAtLeast(240.dp)
                     else -> minOf(maxWidth, (maxHeight - controlsHeight).coerceAtLeast(maxHeight * .34f))
                 }
-                val backdrop = rememberBackdrop()
                 var controlsTop by remember { mutableIntStateOf(0) }
                 val upright = !landscape && !lyrics && !tablet
                 // Off the edge: black behind the notifications and, under it, the cover as the classic player frames it, a whole square centred in the room
@@ -199,11 +197,10 @@ private fun RoundedPlayerBody(
                 // How far the controls reach up over an edge-to-edge cover, which a short screen makes them do: the animation stands above them.
                 val covered = if (controlsTop > 0) with(LocalDensity.current) { (coverHeight - controlsTop.toDp() + 4.dp).coerceIn(0.dp, coverHeight / 3) } else 0.dp
                 val coverRoom = if (squared) Modifier.padding(top = squareTop).size(square) else Modifier.fillMaxWidth().height(coverHeight)
-                // Layer one, the backdrop: the cover blurred far (decoded small, which the blur hides, so it costs little), the
-                // shade that keeps the text readable and, in portrait, the sharp cover. The panes of layer two blur what lies under it.
-                Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
-                    AsyncImage(ImageRequest.Builder(context).data(track.artwork).size(160).crossfade(700).build(), null,
-                        Modifier.fillMaxSize().blur(70.dp).graphicsLayer { alpha = .9f; scaleX = 1.5f; scaleY = 1.5f }, contentScale = ContentScale.Crop)
+                // Layer one, the backdrop: the cover blurred far (once for each song), the shade that keeps the text readable and, in portrait, the sharp
+                // cover. What lies under the panes of layer two is blurred already, so they are only a tint.
+                Box(Modifier.fillMaxSize()) {
+                    SoftCover(track.artwork, Modifier.fillMaxSize().graphicsLayer { alpha = .9f })
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Base.copy(alpha = .10f), Base.copy(alpha = .45f), Base.copy(alpha = .86f)))))
                     if (state.settings.adaptColor) Box(Modifier.fillMaxSize().background(accent.copy(alpha = .10f)))
                     if (squared) Box(Modifier.fillMaxWidth().height(statusTop).background(Color.Black))
@@ -212,7 +209,7 @@ private fun RoundedPlayerBody(
                 if (upright) CoverAnimation(state, accent, coverRoom.align(Alignment.TopCenter),
                     if (squared) Modifier else Modifier.statusBarsPadding().padding(top = 18.dp, bottom = covered))
                 // Layer two, the controls and their blurred panes.
-                CompositionLocalProvider(LocalBackdrop provides backdrop, LocalPlayerScale provides scale) {
+                CompositionLocalProvider(LocalBackdrop provides null, LocalSoftBehind provides true, LocalPlayerScale provides scale) {
                     val title: @Composable () -> Unit = { TitleRow(track, saved, { vm.favorite(track) }, { menu = true }, onAlbum, onArtist) }
                     val now: @Composable () -> Unit = { NowLine(state, { lyrics = true }, { djSheet = true }, onQueue) }
                     val seek: @Composable () -> Unit = { RoundSeek(vm, track.id, state.playback.duration, state.playback.quality, cues, accent, state.settings.spatialMode != "off") { path = true } }
@@ -220,7 +217,7 @@ private fun RoundedPlayerBody(
                     val tools: @Composable () -> Unit = { Tools(state, lyrics, { lyrics = !lyrics }, { djSheet = true }, onQueue) { path = true } }
                     if (landscape) Row(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = side, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(side),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(22.dp))) {
+                        Box(Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true).clip(MaterialTheme.shapes.large)) {
                             if (lyrics) LyricsPanel(state, vm, Modifier.fillMaxSize().padding(8.dp))
                             else Cover(state, vm, track, accent, Modifier.fillMaxSize(), fade = false, onCredits = onCredits)
                         }
@@ -232,7 +229,7 @@ private fun RoundedPlayerBody(
                     } else if (lyrics) Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = side), horizontalAlignment = Alignment.CenterHorizontally) {
                         Handle(Modifier)
                         Row(Modifier.widthIn(max = measure).fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TrackArtwork(track, null, Modifier.size(56.dp * scale).clip(RoundedCornerShape(12.dp)).clickable { lyrics = false })
+                            TrackArtwork(track, null, Modifier.size(56.dp * scale).clip(MaterialTheme.shapes.small).clickable { lyrics = false })
                             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                                 TitleText(track, 19.sp * scale, onAlbum)
                                 Text(track.artist, fontFamily = AppFonts.body, fontSize = 15.sp * scale, color = Ink.copy(alpha = .55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -254,7 +251,7 @@ private fun RoundedPlayerBody(
                             if (tablet) {
                                 // A tablet frames the cover in the middle, rounded, with air around it.
                                 Spacer(Modifier.statusBarsPadding().height(36.dp))
-                                Box(Modifier.size(coverHeight).clip(RoundedCornerShape(28.dp))) { Cover(state, vm, track, accent, Modifier.fillMaxSize(), fade = false, onCredits = onCredits) }
+                                Box(Modifier.size(coverHeight).clip(MaterialTheme.shapes.extraLarge)) { Cover(state, vm, track, accent, Modifier.fillMaxSize(), fade = false, onCredits = onCredits) }
                                 Gap(16.dp, 1f)
                             } else {
                                 Spacer(Modifier.height(coverHeight * .80f))
@@ -366,7 +363,7 @@ private fun HeartBurstRound(trigger: Int) {
 
 @Composable
 private fun Handle(modifier: Modifier) {
-    Box(modifier.width(40.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Ink.copy(alpha = .6f)))
+    Box(modifier.width(40.dp).height(5.dp).clip(CircleShape).background(Ink.copy(alpha = .6f)))
 }
 
 /** The source in plain words over the foot of the cover: codec, bits, rate, bit rate and channels. A tap opens the signal path. */
@@ -386,8 +383,8 @@ private fun QualityLine(quality: String, modifier: Modifier, spatial: Boolean = 
 private fun TitleText(track: Track, size: androidx.compose.ui.unit.TextUnit, onAlbum: (Track) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (track.explicit) {
-            Box(Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)).background(Ink.copy(alpha = .6f)), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.rounded_explicit), fontFamily = AppFonts.body, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Base)
+            Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).background(Ink.copy(alpha = .6f)), contentAlignment = Alignment.Center) {
+                Text(stringResource(R.string.rounded_explicit), fontFamily = AppFonts.body, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Base)
             }
             Spacer(Modifier.width(8.dp))
         }
@@ -495,7 +492,7 @@ private fun RoundSeek(vm: MainViewModel, trackId: String, duration: Long, qualit
             track = { slider ->
                 val fraction = ((slider.value - slider.valueRange.start) / (slider.valueRange.endInclusive - slider.valueRange.start)).coerceIn(0f, 1f)
                 val ink = Ink
-                Box(Modifier.fillMaxWidth().height(8.dp).graphicsLayer { scaleY = .75f + .25f * grow.value }.clip(RoundedCornerShape(4.dp)).blurPane(RoundedCornerShape(4.dp), fill = .2f)
+                Box(Modifier.fillMaxWidth().height(8.dp).graphicsLayer { scaleY = .75f + .25f * grow.value }.clip(CircleShape).blurPane(CircleShape, fill = .2f)
                     .drawBehind {
                         // What is loaded, fainter, under what is played.
                         drawRect(ink.copy(alpha = .30f), size = androidx.compose.ui.geometry.Size(size.width * (buffered / max).coerceIn(0f, 1f), size.height))
@@ -591,7 +588,7 @@ private fun Tools(state: AppState, lyrics: Boolean, onLyrics: () -> Unit, onDj: 
 private fun ToolButton(icon: ImageVector, description: String, on: Boolean, onClick: () -> Unit, tint: Color? = null, content: (@Composable () -> Unit)? = null) {
     val glow by animateFloatAsState(if (on && tint == null) 1f else 0f, tween(220), label = "tool-on")
     val k = LocalPlayerScale.current
-    Box(Modifier.size(44.dp * k).then(if (on && tint == null) Modifier.blurPane(RoundedCornerShape(16.dp), fill = .3f) else Modifier.clip(RoundedCornerShape(16.dp)))
+    Box(Modifier.size(44.dp * k).then(if (on && tint == null) Modifier.blurPane(MaterialTheme.shapes.medium, fill = .3f) else Modifier.clip(MaterialTheme.shapes.medium))
         .graphicsLayer { val s = .94f + .06f * glow; scaleX = s; scaleY = s }
         .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
         if (content != null) content() else Icon(icon, null, Modifier.size(22.dp * k), tint = tint ?: if (on) Active else Ink.copy(alpha = .75f))
@@ -637,7 +634,7 @@ private fun GlassMenu(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().appEffect().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDismiss)) {
             Column(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 56.dp, end = 16.dp).widthIn(max = 320.dp).fillMaxWidth(.82f)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .9f), RoundedCornerShape(28.dp)).blurPane(RoundedCornerShape(28.dp), fill = .6f)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .9f), MaterialTheme.shapes.extraLarge).blurPane(MaterialTheme.shapes.extraLarge, fill = .6f)
                 .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
                 .verticalScroll(rememberScrollState()).padding(vertical = 14.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -666,7 +663,7 @@ private fun GlassMenu(
 
 @Composable
 private fun QuickAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.clip(MaterialTheme.shapes.small).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, Modifier.size(26.dp), tint = Ink)
         Text(label, Modifier.padding(top = 6.dp), fontFamily = AppFonts.body, fontSize = 13.sp, color = Ink, maxLines = 1)
     }

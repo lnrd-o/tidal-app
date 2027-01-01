@@ -109,7 +109,7 @@ private val speedNames = intArrayOf(R.string.vinyl_33, R.string.vinyl_45)
 private fun VoicePanel(settings: Settings, onChange: ((Settings) -> Settings) -> Unit) {
     val voice = settings.elzarVoice.coerceIn(1, 3)
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .18f)).padding(12.dp)) {
-        Text(stringResource(voiceTitles[voice]).uppercase(), fontFamily = AppFonts.body, fontSize = 10.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(voiceTitles[voice]).uppercase(), fontFamily = AppFonts.body, fontSize = 11.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (i in 0 until 3) {
             val (title, hint) = voiceControls[voice][i]
             val at = (voice - 1) * 3 + i
@@ -125,7 +125,7 @@ private fun VoicePanel(settings: Settings, onChange: ((Settings) -> Settings) ->
 @Composable
 private fun Chips(title: Int, names: IntArray, hints: IntArray?, selected: Int, enabled: Boolean, onSelect: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp)) {
-        Text(stringResource(title).uppercase(), fontFamily = AppFonts.body, fontSize = 10.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(title).uppercase(), fontFamily = AppFonts.body, fontSize = 11.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (i in names.indices) {
                 val on = i == selected
@@ -145,7 +145,7 @@ private fun ReductionMeter() {
     var frame by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (isActive) withFrameNanos { frame++ } }
     Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
-        Text(stringResource(R.string.elzar_reduction).uppercase(), fontFamily = AppFonts.body, fontSize = 10.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.elzar_reduction).uppercase(), fontFamily = AppFonts.body, fontSize = 11.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val ink = MaterialTheme.colorScheme.onSurface
         Canvas(Modifier.fillMaxWidth().height(16.dp).padding(top = 6.dp)) {
             frame
@@ -166,7 +166,7 @@ fun CrashDialog(report: String, onShare: (String) -> Unit, onClose: () -> Unit) 
     AlertDialog(onDismissRequest = onClose, title = { Text(stringResource(R.string.crash_title)) }, text = {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             Text(stringResource(R.string.crash_text), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(report.take(1500), Modifier.padding(top = 10.dp), fontFamily = AppFonts.mono, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(report.take(1500), Modifier.padding(top = 10.dp), fontFamily = AppFonts.mono, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }, confirmButton = { TextButton(onClick = { onShare(report); onClose() }) { Text(stringResource(R.string.crash_share)) } },
         dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.action_close)) } })

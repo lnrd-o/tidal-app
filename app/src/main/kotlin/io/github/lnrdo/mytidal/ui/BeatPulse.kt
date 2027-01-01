@@ -49,7 +49,7 @@ private fun brightness(phase: Double): Float {
  */
 @Composable
 fun Modifier.beatPulse(bpm: Double?, enabled: Boolean = LocalDjPulse.current, phase: (() -> Double?)? = null): Modifier {
-    if (!enabled || bpm == null || bpm < 40.0 || bpm > 240.0) return this
+    if (!enabled || LocalStill.current || bpm == null || bpm < 40.0 || bpm > 240.0) return this
     DisposableEffect(Unit) { BeatClock.users++; onDispose { BeatClock.users-- } }
     val period = 60_000_000_000.0 / bpm
     return graphicsLayer {

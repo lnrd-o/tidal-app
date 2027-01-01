@@ -198,7 +198,7 @@ private fun ListeningArtwork(track: Track, quality: String, modifier: Modifier, 
             color = androidx.compose.ui.graphics.Color(0xE0121213), shape = MaterialTheme.shapes.medium) {
             val readout = SourceReadout.from(quality)
             Text(listOfNotNull(readout.codec.ifBlank { null }, readout.bitsText(), readout.rateText()).joinToString(" · "), Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                fontFamily = AppFonts.body, fontSize = 9.sp, lineHeight = 14.sp, color = androidx.compose.ui.graphics.Color(0xFFF1EBDD))
+                fontFamily = AppFonts.body, fontSize = 11.sp, lineHeight = 15.sp, color = androidx.compose.ui.graphics.Color(0xFFF1EBDD))
         }
     }
 }

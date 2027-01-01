@@ -145,19 +145,21 @@ class PseudoLocaleTest {
         compose.onNodeWithContentDescription(s(R.string.nav_settings)).performClick()
         val list = compose.onNodeWithTag("settings-list")
         sweep("Settings top")
-        list.performScrollToNode(hasText(s(R.string.settings_data)))
-        sweep("Settings middle")
-        list.performScrollToNode(hasText(s(R.string.settings_experimental)))
-        sweep("Settings experimental")
-        list.performScrollToNode(hasText(s(R.string.settings_licenses)))
-        sweep("Settings bottom")
-        for ((row, name) in settingsDialogs()) {
+        fun group(title: Int) = compose.onAllNodes(hasText(s(title)) and hasClickAction()).onFirst().performClick()
+        fun back() { compose.onNodeWithContentDescription(s(R.string.action_back)).performClick(); await("the settings list") { compose.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isNotEmpty() } }
+        for (title in listOf(R.string.settings_account, R.string.settings_page_playback, R.string.settings_page_sound, R.string.settings_page_storage, R.string.settings_page_listening, R.string.settings_about)) {
+            group(title); sweep("Settings ${s(title)}"); back()
+        }
+        for ((title, row, name) in settingsDialogs()) {
+            group(title)
             list.performScrollToNode(hasText(s(row)))
             inWindow(name) { compose.onAllNodes(hasText(s(row)) and hasClickAction()).onFirst().performClick() }
+            back()
         }
-        // The pages that open from the list. The avoid-repeats page also shows its list of excluded tracks.
-        for ((row, name) in listOf(R.string.settings_repeats to "Avoid repeats page", R.string.stats_title to "Statistics page", R.string.settings_licenses to "Licenses page")) {
+        // The pages that open from the groups. The avoid-repeats page also shows its list of excluded tracks.
+        for ((title, row, name) in listOf(Triple(R.string.settings_page_playback, R.string.settings_repeats, "Avoid repeats page"), Triple(R.string.settings_page_listening, R.string.stats_title, "Statistics page"), Triple(R.string.settings_about, R.string.settings_licenses, "Licenses page"))) {
             if (row == R.string.settings_repeats) app.settings.update { it.copy(avoidRepeatHours = 24) }
+            group(title)
             list.performScrollToNode(hasText(s(row)))
             compose.onAllNodes(hasText(s(row)) and hasClickAction()).onFirst().performClick()
             await("the $name") { compose.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isEmpty() }
@@ -169,8 +171,7 @@ class PseudoLocaleTest {
                 compose.onNodeWithContentDescription(s(R.string.action_back)).performClick()
                 await("the licence list") { compose.onAllNodesWithTag("licences-list").fetchSemanticsNodes().isNotEmpty() }
             }
-            compose.onNodeWithContentDescription(s(R.string.action_back)).performClick()
-            await("the settings list") { compose.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isNotEmpty() }
+            back(); back()
             if (row == R.string.settings_repeats) app.settings.update { it.copy(avoidRepeatHours = 0) }
         }
         finish()
@@ -198,19 +199,20 @@ class PseudoLocaleTest {
         sweep("Settings when signed in")
         // The rows that need an account, with the dialogs that they open.
         val signedInList = compose.onNodeWithTag("settings-list")
-        for ((row, name) in listOf(R.string.settings_quality_wifi to "Wi-Fi quality", R.string.settings_quality_mobile to "Mobile quality", R.string.normalization_title to "Normalization",
-            R.string.settings_download_played to "Download played tracks", R.string.settings_mobile_downloads to "Download over mobile data")) {
+        for ((title, row, name) in listOf(Triple(R.string.settings_page_storage, R.string.settings_quality_wifi, "Wi-Fi quality"), Triple(R.string.settings_page_storage, R.string.settings_quality_mobile, "Mobile quality"),
+            Triple(R.string.settings_page_sound, R.string.normalization_title, "Normalization"), Triple(R.string.settings_page_storage, R.string.settings_download_played, "Download played tracks"),
+            Triple(R.string.settings_page_storage, R.string.settings_mobile_downloads, "Download over mobile data"), Triple(R.string.settings_account, R.string.settings_connected, "Disconnect"))) {
+            compose.onAllNodes(hasText(s(title)) and hasClickAction()).onFirst().performClick()
             signedInList.performScrollToNode(hasText(s(row)))
             inWindow(name) { compose.onAllNodes(hasText(s(row)) and hasClickAction()).onFirst().performClick() }
+            compose.onNodeWithContentDescription(s(R.string.action_back)).performClick()
         }
-        signedInList.performScrollToNode(hasText(s(R.string.settings_connected)))
-        inWindow("Disconnect") { compose.onAllNodes(hasText(s(R.string.settings_connected)) and hasClickAction()).onFirst().performClick() }
         finish()
     }
 
     private fun settingsDialogs() = listOf(
-        R.string.scrobble_title to "Scrobbling",
-        R.string.settings_clear_history to "Clear history",
+        Triple(R.string.settings_account, R.string.scrobble_title, "Scrobbling"),
+        Triple(R.string.settings_page_listening, R.string.settings_clear_history, "Clear history"),
     )
 
     private fun finish() {

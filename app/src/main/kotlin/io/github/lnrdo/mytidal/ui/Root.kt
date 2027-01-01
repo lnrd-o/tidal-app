@@ -106,10 +106,10 @@ fun OpenTuneRoot(vm: MainViewModel, state: AppState, initialDestination: Destina
     else Row(Modifier.fillMaxSize().then(if (landscape) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start)) else Modifier)) {
     if (rail && navigation) OpenTuneRail(destinations, destination, select)
     // In the rounded design the pages are the backdrop of the floating bars: the bars blur what scrolls under them.
-    val round = LocalRound.current
+    val round = LocalDesign.current.round
     val pageBackdrop = rememberBackdrop()
     CompositionLocalProvider(LocalBackdrop provides if (round) pageBackdrop else null) {
-    Scaffold(modifier = Modifier.weight(1f), containerColor = if (LocalAppTheme.current.look == ThemeLook.Flat) MaterialTheme.colorScheme.background else Color.Transparent,
+    Scaffold(modifier = Modifier.weight(1f), containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             val title = if (settings) stringResource(settingsPageOpen?.title ?: R.string.nav_settings) else state.detail?.let {
                 when (it.type) { ReleaseType.ALBUM -> stringResource(R.string.type_album); ReleaseType.ARTIST -> stringResource(R.string.type_artist); ReleaseType.PLAYLIST -> stringResource(R.string.type_playlist); ReleaseType.MIX -> stringResource(R.string.type_mix); ReleaseType.VIDEO -> stringResource(R.string.type_video); ReleaseType.FOLDER -> stringResource(R.string.type_folder) }
@@ -168,7 +168,8 @@ fun OpenTuneRoot(vm: MainViewModel, state: AppState, initialDestination: Destina
                 settings -> when (settingsPageOpen) {
                     SettingsPage.Repeats -> AvoidRepeatsPage(state, vm)
                     SettingsPage.Djai -> DjaiPage(state, vm)
-                    SettingsPage.Look -> LookPage(state, vm) { settingsPage = SettingsPage.Effects.name }
+                    SettingsPage.Look -> LookPage(state, vm) { settingsPage = SettingsPage.LookMore.name }
+                    SettingsPage.LookMore -> LookMorePage(state, vm) { settingsPage = SettingsPage.Effects.name }
                     SettingsPage.Statistics -> StatisticsPage(vm)
                     SettingsPage.Hardware -> HardwarePage(state, vm)
                     SettingsPage.Cache -> CachePage(state, vm)
@@ -176,7 +177,9 @@ fun OpenTuneRoot(vm: MainViewModel, state: AppState, initialDestination: Destina
                     SettingsPage.Effects -> ImageEffectsPage(state, vm)
                     SettingsPage.Licenses -> LicencesPage { settingsPage = it.name }
                     SettingsPage.Apache, SettingsPage.DmSans, SettingsPage.Mono -> LicenceDocumentPage(settingsPageOpen)
-                    null -> SettingsScreen(state, vm, openLogin) { settingsPage = it.name }
+                    null -> SettingsScreen(state, vm, null, openLogin) { settingsPage = it.name }
+                    // Each group of settings is a list of its own, which starts at its top.
+                    else -> key(settingsPageOpen) { SettingsScreen(state, vm, settingsPageOpen, openLogin) { settingsPage = it.name } }
                 }
                 state.routes.isNotEmpty() -> PageScreen(state.routes.last(), state, vm, pagesVm, openTrackMenu)
                 state.detail != null -> DetailScreen(state, vm, { track, index -> trackMenu = track; playlistPosition = index }, onAddSongs = { addSongs = true })
@@ -211,7 +214,7 @@ fun OpenTuneRoot(vm: MainViewModel, state: AppState, initialDestination: Destina
         onArtist = { track -> openRelease(Release(track.artistId, track.artist.substringBefore(","), "", type = ReleaseType.ARTIST)) }, initialLyrics = initialLyrics)
     if (queue) QueueSheet(state, vm) { queue = false }
     trackMenu?.let { track ->
-        val glass = LocalRound.current
+        val glass = LocalDesign.current.round
         ModalBottomSheet(shape = SheetShape,
             containerColor = if (glass) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
             dragHandle = { SheetHandle() }, onDismissRequest = { trackMenu = null; playlistPosition = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {

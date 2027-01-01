@@ -60,7 +60,7 @@ fun TransitionCountdown(modifier: Modifier = Modifier) {
     val visible = (planned && left <= SHOW_WITHIN_MS) || mixing
     AnimatedVisibility(visible, modifier, enter = fadeIn(tween(250)) + scaleIn(tween(250), .85f), exit = fadeOut(tween(250)) + scaleOut(tween(250), .9f)) {
         Column(Modifier.padding(10.dp).background(Color.Black.copy(alpha = .62f)).padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.End) {
-            Text(stringResource(if (mixing) R.string.countdown_mixing else R.string.countdown_mix_in).uppercase(), fontFamily = AppFonts.body, fontSize = 10.sp, letterSpacing = 1.6.sp,
+            Text(stringResource(if (mixing) R.string.countdown_mixing else R.string.countdown_mix_in).uppercase(), fontFamily = AppFonts.body, fontSize = 11.sp, letterSpacing = 1.6.sp,
                 color = Color.White.copy(alpha = .75f))
             val seconds = (left + 999) / 1000
             // Paused, the time stands and is dimmed, so that it reads as held rather than stuck.

@@ -104,10 +104,10 @@ fun QualityBadge(label: String, modifier: Modifier = Modifier, color: Color? = n
     Row(modifier.testTag("quality-badge").border(1.dp, tint.copy(alpha = .7f), RectangleShape).background(tint.copy(alpha = .12f))
         .clickable(role = Role.Button, onClickLabel = stringResource(R.string.path_open), onClick = onClick)
         .padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(name, fontFamily = AppFonts.body, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = tint)
+        Text(name, fontFamily = AppFonts.body, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = tint)
         if (detail != null) {
             Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(9.dp).background(tint.copy(alpha = .4f)))
-            Text(detail, fontFamily = AppFonts.mono, fontSize = 9.sp, lineHeight = 12.sp, color = tint.copy(alpha = .85f))
+            Text(detail, fontFamily = AppFonts.mono, fontSize = 11.sp, lineHeight = 15.sp, color = tint.copy(alpha = .85f))
         }
         // Spatial audio is part of the badge: a divider and the icon, so that the path of the sound reads in one place.
         if (spatial) {
@@ -255,9 +255,9 @@ fun SignalPathSheet(label: String, track: Track?, playing: Boolean, accent: Colo
             Text(stringResource(R.string.path_hint), Modifier.padding(top = 4.dp, bottom = 18.dp), fontFamily = AppFonts.body, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f))
             stages.forEachIndexed { index, stage -> StageRow(stage, first = index == 0, last = index == stages.lastIndex) }
             Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.path_spectrum).uppercase(), Modifier.weight(1f), fontFamily = AppFonts.body, fontSize = 10.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f))
+                Text(stringResource(R.string.path_spectrum).uppercase(), Modifier.weight(1f), fontFamily = AppFonts.body, fontSize = 11.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f))
                 Text(stringResource(R.string.path_fullscreen).uppercase(), Modifier.border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .35f), RectangleShape).clickable(role = Role.Button) { onSpectrum() }.padding(horizontal = 8.dp, vertical = 4.dp),
-                    fontFamily = AppFonts.body, fontSize = 9.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                    fontFamily = AppFonts.body, fontSize = 11.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
             }
             SpectrumAnalyzer(playing, Modifier.fillMaxWidth(), color = accent)
         }
@@ -280,7 +280,7 @@ private fun StageRow(stage: Stage, first: Boolean, last: Boolean) {
             Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp).width(1.dp).fillMaxHeight().background(if (last) Color.Transparent else MaterialTheme.colorScheme.onSurface.copy(alpha = .4f)))
             Box(Modifier.align(Alignment.TopCenter).padding(top = 6.dp).size(36.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh).border(1.dp, MaterialTheme.colorScheme.onSurface, RectangleShape), contentAlignment = Alignment.Center) {
                 if (stage.icon != null) Icon(stage.icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
-                else Text(stage.tag.orEmpty(), fontFamily = AppFonts.body, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = .4.sp, maxLines = 1)
+                else Text(stage.tag.orEmpty(), fontFamily = AppFonts.body, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = .4.sp, maxLines = 1)
             }
         }
         Column(Modifier.weight(1f).padding(start = 14.dp, top = 6.dp, bottom = 16.dp)) {

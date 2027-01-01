@@ -43,7 +43,7 @@ fun DjaiMark(size: Dp, modifier: Modifier = Modifier, live: Boolean = true, play
     val ui by DjMix.ui.collectAsStateWithLifecycle()
     val time = remember { mutableFloatStateOf(0f) }
     val merge = remember { mutableFloatStateOf(0f) }
-    val moving = live && playing
+    val moving = live && playing && !LocalStill.current
     LaunchedEffect(moving) {
         if (!moving) return@LaunchedEffect
         var last = 0L

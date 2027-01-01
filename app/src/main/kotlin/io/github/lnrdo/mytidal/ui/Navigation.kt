@@ -35,7 +35,7 @@ fun OpenTuneRail(destinations: List<Destination>, selected: Destination, onSelec
             Column(Modifier.fillMaxWidth().heightIn(min = 72.dp).testTag("nav-${destination.tag}").selectable(selected == destination,
                 role = Role.Tab, onClick = { onSelect(destination) }), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(destination.icon, null, Modifier.size(22.dp), tint = color)
-                Text(stringResource(destination.title), Modifier.padding(top = 6.dp), fontFamily = AppFonts.body, fontSize = 9.sp, maxLines = 1, color = color)
+                Text(stringResource(destination.title), Modifier.padding(top = 6.dp), fontFamily = AppFonts.body, fontSize = 11.sp, maxLines = 1, color = color)
             }
         }
     }
@@ -44,8 +44,8 @@ fun OpenTuneRail(destinations: List<Destination>, selected: Destination, onSelec
 @Composable
 fun OpenTuneNavigation(destinations: List<Destination>, selected: Destination, onSelect: (Destination) -> Unit) {
     // In the rounded design the bar is a pill of glass that floats over the foot of the page, and the page that is open sits in a lens of its own.
-    val round = LocalRound.current
-    val pill = androidx.compose.foundation.shape.RoundedCornerShape(30.dp)
+    val round = LocalDesign.current.round
+    val pill = MaterialTheme.shapes.extraLarge
     Row(Modifier.fillMaxWidth().navigationBarsPadding().then(if (round) Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
         .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .92f), pill).blurPane(pill, fill = .4f).padding(horizontal = 6.dp, vertical = 4.dp)
         else Modifier.padding(horizontal = 12.dp, vertical = 4.dp)), horizontalArrangement = Arrangement.SpaceAround) {
@@ -61,7 +61,7 @@ fun OpenTuneNavigation(destinations: List<Destination>, selected: Destination, o
                     // The lens grows round the icon of the open page with a spring.
                     Box(Modifier.size(52.dp, 30.dp), contentAlignment = Alignment.Center) {
                         Box(Modifier.matchParentSize().graphicsLayer { scaleX = .6f + .4f * indicator; scaleY = .6f + .4f * indicator; alpha = indicator }
-                            .blurPane(androidx.compose.foundation.shape.RoundedCornerShape(15.dp), fill = .5f))
+                            .blurPane(androidx.compose.foundation.shape.CircleShape, fill = .5f))
                         Icon(destination.icon, null, Modifier.size(22.dp), tint = color)
                     }
                 } else {
@@ -69,7 +69,7 @@ fun OpenTuneNavigation(destinations: List<Destination>, selected: Destination, o
                     Spacer(Modifier.height(8.dp))
                     Icon(destination.icon, null, Modifier.size(22.dp), tint = color)
                 }
-                Text(stringResource(destination.title), Modifier.padding(top = 6.dp), fontFamily = AppFonts.body, fontSize = 9.sp, lineHeight = 13.sp, maxLines = 1,
+                Text(stringResource(destination.title), Modifier.padding(top = 6.dp), fontFamily = AppFonts.body, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1,
                     fontWeight = if (active) FontWeight.Medium else FontWeight.Normal, color = color)
             }
         }

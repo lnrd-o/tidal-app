@@ -4,6 +4,26 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.2.8] - 2027-01-01
+
+### Added
+
+- Every stem model is listed with what can be done with it on this phone: use it, download it, delete it, or why it does not run here. Before, the downloads showed only while no model was installed.
+- A model can be picked for one song, and a song can be separated again with another model. The stems that it has stay until the new ones are ready.
+- The edge-to-edge cover works in the square player too. It is one switch for the whole app and it is on, so the square player changes when you update, unless you had turned it off.
+
+### Changed
+
+- Separating works whenever the phone is plugged in, at any charge, also when the phone protects its battery and does not charge. The stems sheet follows the cable while it is open.
+- The settings open with seven groups instead of one long list. Nothing was taken out. Appearance shows the designs as drawings, and the image effects, the frame rate and the car screen have a page of their own.
+- Both designs share one set of corners, and the small labels are larger. The tools of the square player share its width evenly.
+- The blurred backdrop of the players is made once for each song, and not blurred again for every frame, and the glass buttons over it no longer blur either.
+- The lyrics, the playing bars and the D'JAI mark ask for no frames while the music is paused, and they stand still when the phone is set to remove animations.
+
+### Removed
+
+- The unused color themes Glass, Analog and Gold.
+
 ## [1.2.7] - 2027-01-01
 
 ### Changed

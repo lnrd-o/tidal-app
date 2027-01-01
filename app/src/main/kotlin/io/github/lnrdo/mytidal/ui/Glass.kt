@@ -42,6 +42,9 @@ class Backdrop internal constructor(internal val layer: GraphicsLayer) {
 /** The backdrop that blurred panes in this part of the screen blur, or null where there is none (in a dialog, or before Android 12). */
 val LocalBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
+/** True where what lies behind the panes is blurred already, as in the round players: a pane is then only its tint, and nothing is blurred again. */
+val LocalSoftBehind = staticCompositionLocalOf { false }
+
 @Composable
 fun rememberBackdrop(): Backdrop {
     val layer = rememberGraphicsLayer()
@@ -66,10 +69,11 @@ fun Modifier.blurPane(shape: Shape, fill: Float = .5f, blur: Dp = 26.dp): Modifi
     val dark = LocalAppTheme.current.dark
     val surface = MaterialTheme.colorScheme.surface
     // Blurring what is behind costs the GPU: not while the phone is hot or separating stems.
-    val backdrop = LocalBackdrop.current?.takeIf { Build.VERSION.SDK_INT >= 31 && io.github.lnrdo.mytidal.perf.ThermalGovernor.blurAllowed }
+    val backdrop = LocalBackdrop.current?.takeIf { !LocalSoftBehind.current && Build.VERSION.SDK_INT >= 31 && io.github.lnrdo.mytidal.perf.ThermalGovernor.blurAllowed }
+    val soft = LocalSoftBehind.current
     val body = when {
-        backdrop != null && dark -> surface.copy(alpha = .22f + .38f * fill)
-        backdrop != null -> surface.copy(alpha = .35f + .40f * fill)
+        (soft || backdrop != null) && dark -> surface.copy(alpha = .22f + .38f * fill)
+        soft || backdrop != null -> surface.copy(alpha = .35f + .40f * fill)
         dark -> surface.copy(alpha = .70f + .25f * fill)
         else -> surface.copy(alpha = .75f + .20f * fill)
     }

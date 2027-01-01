@@ -144,7 +144,7 @@ private fun ChannelGraphic(layout: Int, on: Boolean) {
     val primary = MaterialTheme.colorScheme.primary
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     val measurer = rememberTextMeasurer()
-    val label = TextStyle(fontSize = 10.sp, color = dim)
+    val label = TextStyle(fontSize = 11.sp, color = dim)
     val painters = Sound.entries.associateWith { androidx.compose.ui.graphics.vector.rememberVectorPainter(it.icon) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Canvas(Modifier.fillMaxWidth().height(300.dp)) {

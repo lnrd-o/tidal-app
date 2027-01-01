@@ -366,9 +366,10 @@ fun startLogin(context: android.content.Context, vm: MainViewModel) {
     } catch (_: Exception) { vm.notify(context.getString(R.string.login_no_browser)) }
 }
 
+/** The settings: with no [section], the seven groups; else the settings of that group. */
 @UnstableApi
 @Composable
-fun SettingsScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit, onOpenPage: (SettingsPage) -> Unit) {
+fun SettingsScreen(state: AppState, vm: MainViewModel, section: SettingsPage?, onLogin: () -> Unit, onOpenPage: (SettingsPage) -> Unit) {
     val context = LocalContext.current
     var quality by remember { mutableStateOf(false) }
     var mobile by remember { mutableStateOf(false) }
@@ -387,13 +388,24 @@ fun SettingsScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit, onOp
     val restore = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importBackup) }
     val settings = state.settings
     LazyColumn(Modifier.fillMaxSize().testTag("settings-list"), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { SectionTitle(stringResource(R.string.settings_account)) }
+        if (section == null) {
+            val open: @Composable () -> Unit = { Icon(OpenTuneIcons.ChevronRight, null) }
+            item { SettingRow(OpenTuneIcons.AccountCircle, stringResource(R.string.settings_account), stringResource(if (state.signedIn) R.string.settings_connected else R.string.action_connect_tidal), { onOpenPage(SettingsPage.Account) }, open) }
+            item { SettingRow(OpenTuneIcons.Djai, stringResource(R.string.settings_page_playback), stringResource(R.string.settings_page_playback_text), { onOpenPage(SettingsPage.Playback) }, open) }
+            item { SettingRow(OpenTuneIcons.GraphicEq, stringResource(R.string.settings_page_sound), stringResource(R.string.settings_page_sound_text), { onOpenPage(SettingsPage.Sound) }, open) }
+            item { SettingRow(OpenTuneIcons.Tune, stringResource(R.string.look_title), stringResource(R.string.settings_page_look_text, stringResource(AppDesign.of(settings.design).nameRes)), { onOpenPage(SettingsPage.Look) }, open) }
+            item { SettingRow(OpenTuneIcons.Download, stringResource(R.string.settings_page_storage), stringResource(R.string.settings_page_storage_text), { onOpenPage(SettingsPage.Storage) }, open) }
+            item { SettingRow(OpenTuneIcons.LibraryMusic, stringResource(R.string.settings_page_listening), stringResource(R.string.settings_page_listening_text), { onOpenPage(SettingsPage.Listening) }, open) }
+            item { SettingRow(OpenTuneIcons.Info, stringResource(R.string.settings_about), stringResource(R.string.settings_page_about_text, BuildConfig.VERSION_NAME), { onOpenPage(SettingsPage.About) }, open) }
+        }
+        if (section == SettingsPage.Account) {
         item { SettingRow(OpenTuneIcons.AccountCircle, if (state.signedIn) stringResource(R.string.settings_connected) else stringResource(R.string.action_connect_tidal),
     if (state.signedIn) null else stringResource(R.string.settings_connect_text),
     onClick = if (state.signedIn) ({ signOut = true }) else onLogin,
     trailing = { Icon(if (state.signedIn) OpenTuneIcons.CheckCircle else OpenTuneIcons.ChevronRight, null) }) }
         item { SettingRow(OpenTuneIcons.Lyrics, stringResource(R.string.scrobble_title), if (settings.scrobble) stringResource(R.string.settings_scrobble_on, settings.scrobbleServer.removePrefix("https://")) else stringResource(R.string.settings_off), { scrobbling = true }) }
-        item { SectionTitle(stringResource(R.string.settings_playback)) }
+        }
+        if (section == SettingsPage.Playback) {
         item { SettingRow(OpenTuneIcons.Shuffle, stringResource(R.string.settings_repeats), if (settings.avoidRepeatHours == 0) stringResource(R.string.settings_off) else repeatWindowText(settings.avoidRepeatHours),
     { onOpenPage(SettingsPage.Repeats) }, trailing = { Icon(OpenTuneIcons.ChevronRight, null) }) }
         item { SettingRow(OpenTuneIcons.Timer, stringResource(R.string.settings_crossfade), if (settings.crossfadeSeconds == 0) stringResource(R.string.settings_off) else stringResource(R.string.settings_crossfade_value, settings.crossfadeSeconds),
@@ -402,7 +414,8 @@ fun SettingsScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit, onOp
         item { SwitchRow(OpenTuneIcons.Radio, stringResource(R.string.settings_autoplay), settings.autoplay, { value -> vm.settings { it.copy(autoplay = value) } }, stringResource(R.string.settings_autoplay_text)) }
         }
         item { SettingRow(OpenTuneIcons.Djai, stringResource(R.string.djai_name), djaiSummary(settings), { onOpenPage(SettingsPage.Djai) }, trailing = { Icon(OpenTuneIcons.ChevronRight, null) }) }
-        item { SectionTitle(stringResource(R.string.settings_sound)) }
+        }
+        if (section == SettingsPage.Sound) {
         item { SettingRow(OpenTuneIcons.GraphicEq, stringResource(R.string.elzar_name),
     if (settings.elzar) stringResource(R.string.path_elzar_detail, settings.elzarGlue, settings.elzarTape, settings.elzarVinyl) else stringResource(R.string.settings_off), { elzarOpen = true }) }
         item { SettingRow(OpenTuneIcons.Spatial, stringResource(R.string.spatial_title), stringResource(if (settings.spatialMode == "off") R.string.spatial_off else R.string.spatial_on_mode), { spatial = true }) }
@@ -412,15 +425,14 @@ fun SettingsScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit, onOp
         if (state.signedIn) {
         item { SettingRow(OpenTuneIcons.GraphicEq, stringResource(R.string.normalization_title), stringResource(when (settings.normalization) { "track" -> R.string.normalization_track; "album" -> R.string.normalization_album; else -> R.string.settings_off }), { normalization = true }) }
         }
+        }
+        if (section == SettingsPage.Storage) {
         if (state.signedIn) {
-    item { SectionTitle(stringResource(R.string.settings_network)) }
+        item { SectionTitle(stringResource(R.string.settings_network)) }
         item { SettingRow(OpenTuneIcons.Wifi, stringResource(R.string.settings_quality_wifi), stringResource(settings.quality.labelRes()), { quality = true }) }
         item { SettingRow(OpenTuneIcons.SignalCellularAlt, stringResource(R.string.settings_quality_mobile), stringResource(settings.mobileQuality.labelRes()), { mobile = true }) }
         item { SwitchRow(OpenTuneIcons.CloudOff, stringResource(R.string.status_offline), settings.offline, { value -> vm.settings { it.copy(offline = value) } }) }
         }
-        item { SectionTitle(stringResource(R.string.settings_appearance)) }
-        item { SettingRow(OpenTuneIcons.Tune, stringResource(R.string.look_title), stringResource(if (settings.rounded) R.string.look_rounded else R.string.look_classic), { onOpenPage(SettingsPage.Look) }, trailing = { Icon(OpenTuneIcons.ChevronRight, null) }) }
-        item { SwitchRow(OpenTuneIcons.Tune, stringResource(R.string.settings_adapt_color), settings.adaptColor, { value -> vm.settings { it.copy(adaptColor = value) } }, stringResource(R.string.settings_adapt_color_text)) }
         item { SectionTitle(stringResource(R.string.settings_storage)) }
         item { SettingRow(OpenTuneIcons.Download, stringResource(R.string.settings_cache),
     if (settings.cacheMb == 0) stringResource(R.string.settings_off) else stringResource(R.string.settings_cache_value, formatSize(settings.cacheMb.toLong() * 1024 * 1024)), { cacheOpen = true }) }
@@ -435,14 +447,16 @@ fun SettingsScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit, onOp
         if (value) playedWarning = true else vm.settings { it.withDownloadPlayed(false) }
     }, stringResource(R.string.settings_download_played_text)) }
         }
-        item { SectionTitle(stringResource(R.string.settings_listening)) }
+        }
+        if (section == SettingsPage.Listening) {
         item { SettingRow(OpenTuneIcons.AutoAwesome, stringResource(R.string.rewind_title, RewindEntry.year), stringResource(R.string.rewind_settings_text), { RewindEntry.open = true }, trailing = { Icon(OpenTuneIcons.ChevronRight, null) }) }
         item { SettingRow(OpenTuneIcons.LibraryMusic, stringResource(R.string.stats_title), onClick = { onOpenPage(SettingsPage.Statistics) }, trailing = { Icon(OpenTuneIcons.ChevronRight, null) }) }
         item { SectionTitle(stringResource(R.string.settings_data)) }
         item { SettingRow(OpenTuneIcons.SaveAlt, stringResource(R.string.settings_backup), stringResource(R.string.settings_backup_text), { backup.launch("opentune-backup.json") }) }
         item { SettingRow(OpenTuneIcons.Refresh, stringResource(R.string.settings_restore), onClick = { restore.launch(arrayOf("application/json", "*/*")) }) }
         item { SettingRow(OpenTuneIcons.RemoveCircleOutline, stringResource(R.string.settings_clear_history), stringResource(R.string.settings_clear_history_text), { clearHistory = true }) }
-        item { SectionTitle(stringResource(R.string.settings_about)) }
+        }
+        if (section == SettingsPage.About) {
         item { SwitchRow(OpenTuneIcons.Refresh, stringResource(R.string.settings_updates), settings.checkUpdates, { value -> vm.settings { it.copy(checkUpdates = value) } }, stringResource(R.string.settings_updates_text)) }
         if (settings.checkUpdates) item { SwitchRow(OpenTuneIcons.Download, stringResource(R.string.settings_updates_wifi), settings.downloadUpdates, { value -> vm.settings { it.copy(downloadUpdates = value) } }, stringResource(R.string.settings_updates_wifi_text)) }
         item { SettingRow(OpenTuneIcons.Info, stringResource(R.string.settings_version), BuildConfig.VERSION_NAME) }
@@ -452,6 +466,7 @@ fun SettingsScreen(state: AppState, vm: MainViewModel, onLogin: () -> Unit, onOp
         item { SettingRow(OpenTuneIcons.PrivacyTip, stringResource(R.string.settings_privacy), stringResource(R.string.settings_privacy_text)) }
         item { SettingRow(OpenTuneIcons.Info, stringResource(R.string.hw_page_title), stringResource(R.string.hw_page_summary), { onOpenPage(SettingsPage.Hardware) }, trailing = { Icon(OpenTuneIcons.ChevronRight, null) }) }
         item { SettingRow(OpenTuneIcons.Description, stringResource(R.string.settings_licenses), onClick = { onOpenPage(SettingsPage.Licenses) }, trailing = { Icon(OpenTuneIcons.ChevronRight, null) }) }
+        }
     }
     if (cacheOpen) CacheDialog(settings.cacheMb, vm, { value -> vm.settings { it.copy(cacheMb = value) } }) { cacheOpen = false }
     if (elzarOpen) ElZarDialog(settings, { change -> vm.settings(change) }) { elzarOpen = false }

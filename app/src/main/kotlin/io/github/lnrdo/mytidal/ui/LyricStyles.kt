@@ -16,6 +16,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
@@ -31,6 +32,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.lnrdo.mytidal.R
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.abs
 
 /** The ways that the lyrics are shown while a song plays. [id] is what the settings keep. */
@@ -52,12 +54,12 @@ fun rememberSmoothPosition(): State<Long> {
     val raw = LocalPlaybackPosition.current.collectAsStateWithLifecycle()
     val out = remember { mutableLongStateOf(raw.value) }
     LaunchedEffect(Unit) {
-        var last = raw.value; var at = System.nanoTime()
-        while (true) androidx.compose.runtime.withFrameNanos {
-            val value = raw.value
-            if (value != last) { last = value; at = System.nanoTime() }
-            // The player reports twice a second: go on a little between its reports, and not beyond when it is paused.
-            out.longValue = value + ((System.nanoTime() - at) / 1_000_000).coerceAtMost(600)
+        // The player reports twice a second: go on a little between its reports. When they stop (the music is paused) no more frames are asked for.
+        snapshotFlow { raw.value }.collectLatest { value ->
+            val at = System.nanoTime()
+            out.longValue = value
+            var ahead = 0L
+            while (ahead < 600) androidx.compose.runtime.withFrameNanos { ahead = ((System.nanoTime() - at) / 1_000_000).coerceAtMost(600); out.longValue = value + ahead }
         }
     }
     return out

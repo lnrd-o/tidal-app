@@ -150,7 +150,7 @@ class SpatialProcessor(private val slot: Int) : BaseAudioProcessor() {
             v.process(output, 0, frames, stereo, 0); samples = stereo; count = frames * 2
         }
         val out = replaceOutputBuffer(count * 2)
-        for (i in 0 until count) out.putShort((samples[i] * 32767f).coerceIn(-32768f, 32767f).toInt().toShort())
+        for (i in 0 until count) out.putShort(Math.round(samples[i] * 32768f).coerceIn(-32768, 32767).toShort())
         out.flip()
     }
 

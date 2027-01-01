@@ -715,7 +715,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
     /** The app is closed from the recent apps: the music stops, the notification goes and the service ends, whatever was playing. */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        runCatching { carDisplay.release() }
+        // The display of the car is left alone: with a car connected the service lives on, and its screen must still find the song when it plays again.
         runCatching { app.stems.cancelAll() }
         pauseAllPlayersAndStopSelf()
         stopSelf()

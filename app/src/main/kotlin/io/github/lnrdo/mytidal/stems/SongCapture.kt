@@ -165,7 +165,7 @@ internal class CaptureSink(private val live: LiveSong) : AudioSink {
             if (resample == null) {
                 if (shortsL.size < take) { shortsL = ShortArray(take); shortsR = ShortArray(take) }
                 for (f in 0 until take) {
-                    shortsL[f] = (block[f] * 32767f).coerceIn(-32768f, 32767f).toInt().toShort(); shortsR[f] = (block[take + f] * 32767f).coerceIn(-32768f, 32767f).toInt().toShort()
+                    shortsL[f] = Math.round(block[f] * 32768f).coerceIn(-32768, 32767).toShort(); shortsR[f] = Math.round(block[take + f] * 32768f).coerceIn(-32768, 32767).toShort()
                 }
                 live.append(shortsL, shortsR, take)
             } else {

@@ -2,7 +2,6 @@ package io.github.lnrdo.mytidal.core.stems
 
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -18,7 +17,7 @@ enum class Stem(val id: String) {
 /**
  * A network that separates one chunk: it takes the magnitude spectrogram of the mixture, [frames] frames of [bins] bins for each of two channels, laid out
  * as [channel][frame][bin] in one array, and returns for each stem an estimate of the same size, [stem][channel][frame][bin] (its mask or its magnitude:
- * only the share of each stem among the four matters).
+ * only the share of each stem among the four matters). The array that it returns is only good until the next call: a network may use it again.
  */
 interface StemNetwork {
     val frames: Int
@@ -225,8 +224,14 @@ class StemSeparator(private val network: StemNetwork, private val stftSize: Int 
                 }
                 // Both channels in one transform per frame, the frames shared by two workers.
                 parallel(2) { w -> transforms[w].forwardPair(inL, inR, w * count / 2, (w + 1) * count / 2, re[0], im[0], re[1], im[1]) }
-                for (c in 0 until 2) for (f in 0 until frames) for (b in 0 until covered) {
-                    magnitude[(c * frames + f) * covered + b] = if (f < count) hypot(re[c][f * bins + b], im[c][f * bins + b]) else 0f
+                parallel(2) { c ->
+                    val r = re[c]; val q = im[c]
+                    for (f in 0 until frames) {
+                        val to = (c * frames + f) * covered; val from = f * bins
+                        // The plain root and not hypot, which guards against overflows that samples cannot reach and takes many times as long.
+                        if (f < count) for (b in 0 until covered) { val u = r[from + b]; val v = q[from + b]; magnitude[to + b] = sqrt(u * u + v * v) }
+                        else java.util.Arrays.fill(magnitude, to, to + covered, 0f)
+                    }
                 }
                 val estimate = network.estimate(magnitude)
                 // A linear fade at the start of every chunk but the first and at the end of every chunk but the last: the two fades of an overlap add to one.
@@ -314,18 +319,21 @@ class EnsembleNetwork(private val primary: StemNetwork, private val secondary: S
 
     init { require(secondary.bins >= primary.bins && secondary.frames <= primary.frames) }
 
+    // Used again for every chunk: together they are 50 MB, which would otherwise be made and thrown away a hundred times in a song.
+    private val low = FloatArray(2 * primary.frames * primary.bins)
+    private val window = FloatArray(2 * secondary.frames * secondary.bins)
+    private val out = FloatArray(4 * 2 * primary.frames * secondary.bins)
+
     override fun estimate(magnitude: FloatArray): FloatArray {
         val f = frames; val b = bins; val pb = primary.bins; val sb = secondary.bins; val sf = secondary.frames
         // The first network sees the low bins of the chunk.
-        val low = FloatArray(2 * f * pb)
         for (c in 0 until 2) for (t in 0 until f) System.arraycopy(magnitude, (c * f + t) * b, low, (c * f + t) * pb, pb)
         val a = primary.estimate(low)
-        val out = FloatArray(4 * 2 * f * b)
         // The second sees the whole band, in windows: the first from the start of the chunk, the last to its end, each used up to the middle of the overlap.
         val starts = if (sf >= f) listOf(0) else listOf(0, f - sf)
         val handOver = if (starts.size == 1) f else (starts[1] + sf) / 2
         for ((w, start) in starts.withIndex()) {
-            val window = FloatArray(2 * sf * sb)
+            java.util.Arrays.fill(window, 0f)
             for (c in 0 until 2) for (t in 0 until sf) { val src = start + t; if (src < f) System.arraycopy(magnitude, (c * f + src) * b, window, (c * sf + t) * sb, sb) }
             val e = secondary.estimate(window)
             val from = if (w == 0) 0 else min(handOver, f)

@@ -4,6 +4,25 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.2.7] - 2027-01-01
+
+### Changed
+
+- The stems are mixed onto the song itself instead of replacing it. With every stem at 100% the song is heard exactly as it is, and with a stem muted only that stem is taken out, so the rest keeps its full quality, also above 44.1 kHz. The place of the stems is checked against the sound to the sample; where it cannot be found, the mix is made of the stems alone, as before.
+- The mix of the stems turns on and off with a short fade, no longer lowers the loudest peaks of a song that is within full scale, and reads only the stems that it changes.
+- Stems are kept rounded to the nearest 16-bit step instead of cut off, which halves their error. Stems made before stay valid.
+- Separating spends less time and memory between runs of the network: the spectrums are turned in strips, and the networks' inputs and outputs are made once for each song instead of once for each chunk. The stems are the same to the sample.
+- MyTidal Visual draws its background and its lyrics once and not for every frame, and rests while the music is paused. Nothing of it runs any more while no car shows it.
+
+### Fixed
+
+- MyTidal Visual stayed without the song, its lyrics and the spectrum when it was opened before the player had started. It now starts the player itself, finds it whenever it starts, and its play button takes up the songs heard last.
+- A song that was cancelled while its network was being built kept the network, with up to gigabytes of memory, until the app was closed.
+- A separation that the low battery stopped went on reading the song to its end, and one that failed left its unfinished files behind.
+- An app that was closed while it built a graph for the NPU lost the NPU until the next update: it now takes two such times.
+- The graphs kept for the NPU are built again when the model or the runtime changes, instead of going on with the old one.
+- The genre model tried the GPU again after the GPU had taken the app down.
+
 ## [1.2.6] - 2026-12-05
 
 ### Added

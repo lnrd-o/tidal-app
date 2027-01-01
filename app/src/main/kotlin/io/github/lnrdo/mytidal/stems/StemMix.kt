@@ -7,12 +7,12 @@ import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.AudioProcessor.StreamMetadata
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
-import io.github.lnrdo.mytidal.core.stems.Limiter
 import io.github.lnrdo.mytidal.core.stems.Stem
+import io.github.lnrdo.mytidal.core.stems.StemBlender
+import io.github.lnrdo.mytidal.core.stems.StemSamples
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.abs
 
 /**
  * The stems mix of the app, as the listener set it: on or off, and the level, mute and solo of each stem. It stays on for every song that has stems until the
@@ -51,23 +51,30 @@ object StemSwitch {
 }
 
 /** The stems of one song, read from their files at any place. */
-private class StemReader(store: StemStore, id: String) {
-    val frames = store.length(id)
-    val scale = store.gain(id) / 32768f
+private class StemReader(store: StemStore, id: String) : StemSamples {
+    private val frames = store.length(id)
+    private val scale = store.gain(id) / 32768f
     private val files = Array(4) { s -> Array(2) { c -> RandomAccessFile(store.file(id, Stem.entries[s], c), "r") } }
-    private var buffers = Array(4) { Array(2) { ByteBuffer.allocate(0) } }
+    private var bytes = ByteBuffer.allocateDirect(0)
+    private var shorts = ShortArray(0)
 
-    /** Reads [count] samples from [from] of every stem and channel; what lies past the end is silence. */
-    fun load(from: Int, count: Int): Array<Array<ByteBuffer>> {
-        if (buffers[0][0].capacity() < count * 2) buffers = Array(4) { Array(2) { ByteBuffer.allocate(count * 2 + 4096).order(ByteOrder.LITTLE_ENDIAN) } }
-        for (s in 0 until 4) for (c in 0 until 2) {
-            val b = buffers[s][c]
-            b.clear(); b.limit(count * 2)
-            var at = from.coerceAtLeast(0) * 2L
-            while (b.hasRemaining()) { val got = files[s][c].channel.read(b, at); if (got <= 0) break; at += got }
-            while (b.hasRemaining()) b.put(0)
+    override fun read(stem: Int, channel: Int, from: Long, count: Int, into: FloatArray) {
+        // What lies before the song and after it is silence.
+        val first = from.coerceIn(0L, frames.toLong()); val end = (from + count).coerceIn(first, frames.toLong())
+        val n = (end - first).toInt(); val lead = (first - from).toInt().coerceIn(0, count)
+        java.util.Arrays.fill(into, 0, lead, 0f)
+        var got = 0
+        if (n > 0) {
+            if (bytes.capacity() < n * 2) { bytes = ByteBuffer.allocateDirect(n * 2 + 8192).order(ByteOrder.LITTLE_ENDIAN); shorts = ShortArray(n + 4096) }
+            bytes.clear(); bytes.limit(n * 2)
+            var at = first * 2L
+            while (bytes.hasRemaining()) { val read = files[stem][channel].channel.read(bytes, at); if (read <= 0) break; at += read }
+            bytes.flip()
+            got = bytes.remaining() / 2
+            bytes.asShortBuffer().get(shorts, 0, got)
+            for (i in 0 until got) into[lead + i] = shorts[i] * scale
         }
-        return buffers
+        java.util.Arrays.fill(into, lead + got, count, 0f)
     }
 
     fun close() = files.forEach { s -> s.forEach { runCatching { it.close() } } }
@@ -75,29 +82,30 @@ private class StemReader(store: StemStore, id: String) {
 
 /**
  * Replaces the audio of a song that has stems with the mix of [StemSwitch] while it is on. It knows the song and the place from what the player tells it when
- * a stream starts (the period and its position), and counts the samples from there; the stems, kept at 44.1 kHz, are read at the player's rate by linear
- * interpolation. A change of a level is ramped over the block, and the mix goes through a soft limiter. When off, the audio passes through unchanged.
+ * a stream starts (the period and its position), and counts the samples from there. The mix itself is made by [StemBlender], on the song as it was decoded.
+ * When off, the audio passes through unchanged.
  */
 @UnstableApi
 class StemProcessor(private val slot: Int) : BaseAudioProcessor() {
     private var encoding = C.ENCODING_PCM_16BIT
     private var rate = 44_100
+    private var blenderRate = 0
     private var frame = 0L
     /** The position that the stream started at, as the player gave it (shifted), until [frame] is worked out from it at the first samples. */
     private var startUs = -1L
     private var song: String? = null
     private var reader: StemReader? = null
     private var lookAgain = 0L
-    private var last = floatArrayOf(1f, 1f, 1f, 1f)
-    private var limiter: Limiter? = null
+    private var blender: StemBlender? = null
     private var mix = FloatArray(0)
-    private var applying = false
+    private val levels = FloatArray(4)
+    private var told = ""
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.channelCount != 2 || (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT)) return AudioFormat.NOT_SET
         encoding = inputAudioFormat.encoding
         rate = inputAudioFormat.sampleRate
-        limiter = Limiter(rate)
+        if (blender == null || blenderRate != rate) { blender = StemBlender(rate); blenderRate = rate }
         return inputAudioFormat
     }
 
@@ -115,8 +123,8 @@ class StemProcessor(private val slot: Int) : BaseAudioProcessor() {
         }
         if (id != song) { reader?.close(); reader = null; song = id; lookAgain = 0 }
         startUs = offsetUs
-        limiter?.reset()
-        applying = false
+        blender?.reset()
+        told = ""
         Log.i("OpenTuneStems", "player $slot: ${id ?: "no song"}")
     }
 
@@ -135,18 +143,31 @@ class StemProcessor(private val slot: Int) : BaseAudioProcessor() {
         }
         val bytes = if (encoding == C.ENCODING_PCM_16BIT) 2 else 4
         val frames = size / (2 * bytes)
-        val stems = if (StemSwitch.enabled) readerFor(frame) else null
+        val blend = blender
+        val on = StemSwitch.enabled
         val out = replaceOutputBuffer(size)
+        // While the mix fades out after it was turned off, it is still made.
+        val stems = if (blend != null && (on || !blend.idle(on))) readerFor(frame) else null
+        if (mix.size < frames * 2) mix = FloatArray(frames * 2)
+        val short = encoding == C.ENCODING_PCM_16BIT
+        if (reader != null || stems != null) {
+            val at = inputBuffer.position()
+            if (short) for (i in 0 until frames * 2) mix[i] = inputBuffer.getShort(at + 2 * i) * (1f / 32768f) else for (i in 0 until frames * 2) mix[i] = inputBuffer.getFloat(at + 4 * i)
+        }
         // A failure in the mix must not stop the music: the song plays as it is then.
-        val mixed = stems != null && runCatching { render(stems, frames) }.onFailure { Log.w("OpenTuneStems", "the stems mix failed", it); reader?.close(); reader = null; lookAgain = frame + rate * 30L }.isSuccess
+        val mixed = stems != null && blend != null && runCatching {
+            for (s in 0 until 4) levels[s] = StemSwitch.target(s)
+            blend.process(mix, frames, frame, stems, levels, on)
+        }.onFailure { Log.w("OpenTuneStems", "the stems mix failed", it); reader?.close(); reader = null; blend.reset(); lookAgain = frame + rate * 30L }.isSuccess
         if (!mixed) {
+            if (reader != null) blend?.passed(mix, frames)
             out.put(inputBuffer)
-            applying = false
         } else {
             inputBuffer.position(inputBuffer.limit())
-            for (i in 0 until frames * 2) {
-                if (encoding == C.ENCODING_PCM_16BIT) out.putShort((mix[i] * 32767f).coerceIn(-32768f, 32767f).toInt().toShort()) else out.putFloat(mix[i])
-            }
+            // Rounded to the nearest: a song that the mix leaves as it is comes out with the very same samples.
+            if (short) for (i in 0 until frames * 2) out.putShort(Math.round(mix[i] * 32768f).coerceIn(-32768, 32767).toShort()) else for (i in 0 until frames * 2) out.putFloat(mix[i])
+            val now = if (blend!!.onTheSong) "on the song itself, ${blend.offset} frames from where the player said" else "from the stems alone"
+            if (now != told) { told = now; Log.i("OpenTuneStems", "player $slot: the mix of $song is made $now") }
         }
         out.flip()
         frame += frames
@@ -161,39 +182,6 @@ class StemProcessor(private val slot: Int) : BaseAudioProcessor() {
         val id = song ?: return null
         if (!store.has(id)) return null
         return runCatching { StemReader(store, id) }.getOrNull()?.also { reader = it }
-    }
-
-    private fun render(stems: StemReader, frames: Int) {
-        if (mix.size < frames * 2) mix = FloatArray(frames * 2)
-        val step = 44_100.0 / rate
-        val from = (frame * step).toLong().coerceIn(0L, stems.frames.toLong() + 1).toInt()
-        val count = (frames * step).toInt() + 3
-        val data = stems.load(from, count)
-        val now = FloatArray(4) { StemSwitch.target(it) }
-        // A start (or a switch on) takes the levels at once; a change while playing ramps.
-        if (!applying) { last = now.copyOf(); limiter?.reset(); applying = true; Log.i("OpenTuneStems", "player $slot: playing the stems mix of $song at ${frame * 1000 / rate} ms") }
-        for (i in 0 until frames) {
-            val position = ((frame + i) * step - from).coerceIn(0.0, (count - 2).toDouble())
-            val k = position.toInt()
-            val t = (position - k).toFloat()
-            val ramp = (i + 1f) / frames
-            var l = 0f
-            var r = 0f
-            for (s in 0 until 4) {
-                val g = last[s] + (now[s] - last[s]) * ramp
-                if (abs(g) < 1e-4f) continue
-                val left = data[s][0]
-                val right = data[s][1]
-                val l0 = left.getShort(2 * k)
-                val r0 = right.getShort(2 * k)
-                l += g * (l0 + (left.getShort(2 * k + 2) - l0) * t)
-                r += g * (r0 + (right.getShort(2 * k + 2) - r0) * t)
-            }
-            mix[2 * i] = l * stems.scale
-            mix[2 * i + 1] = r * stems.scale
-        }
-        last = now
-        limiter?.process(mix, frames)
     }
 
     override fun onReset() { reader?.close(); reader = null; song = null }

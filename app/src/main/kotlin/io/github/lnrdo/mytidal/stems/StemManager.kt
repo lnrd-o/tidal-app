@@ -15,6 +15,7 @@ import io.github.lnrdo.mytidal.perf.ThermalGovernor
 import io.github.lnrdo.mytidal.playback.dj.neural.Accelerator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -103,7 +104,8 @@ class StemStore(private val context: Context) {
 
         override fun write(stem: Int, channel: Int, offset: Int, samples: FloatArray, count: Int) {
             if (buffer.size < count * 2) buffer = ByteArray(count * 2)
-            for (i in 0 until count) { val v = (samples[i] * 32767f * HEADROOM).coerceIn(-32768f, 32767f).toInt(); buffer[2 * i] = v.toByte(); buffer[2 * i + 1] = (v shr 8).toByte() }
+            // To the nearest step and at the scale that it is read back with: cut off instead, the error is four times as strong and follows the music.
+            for (i in 0 until count) { val v = Math.round(samples[i] * 32768f * HEADROOM).coerceIn(-32768, 32767); buffer[2 * i] = v.toByte(); buffer[2 * i + 1] = (v shr 8).toByte() }
             streams[stem][channel].write(buffer, 0, count * 2)
             length = maxOf(length, offset + count)
         }
@@ -140,7 +142,7 @@ class StemManager(private val app: OpenTuneApp) {
     val store = StemStore(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val one = Mutex()
-    private val jobs = HashMap<String, Job>()
+    private val jobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     private val mutable = MutableStateFlow<Map<String, StemProgress>>(emptyMap())
     val state: StateFlow<Map<String, StemProgress>> = mutable.asStateFlow()
 
@@ -152,58 +154,80 @@ class StemManager(private val app: OpenTuneApp) {
         if (jobs[track.id]?.isActive == true) return
         if (StemBattery.low(app, app.settings.state.value.stemsMinBattery)) { set(track.id, StemProgress(StemProgress.Phase.FAILED, model = model)); return }
         set(track.id, StemProgress(StemProgress.Phase.WAITING, model = model))
-        jobs[track.id] = scope.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val me = coroutineContext[Job]!!
+            // What was opened for the song, whatever becomes of it: a song cancelled while its network is being built would else keep it, and its gigabytes, for good.
+            val leases = java.util.concurrent.ConcurrentLinkedQueue<AutoCloseable>()
             one.withLock {
                 val began = System.currentTimeMillis()
+                // The files of the song while they are not whole: whatever stops the work, they do not stay behind.
+                var unfinished: StemStore.Writer? = null
                 try { coroutineScope {
                     // The first time, SCNet's NPU graph is built before anything else, with its own progress.
                     val prepared: AutoCloseable? = if (npu && model == StemModel.SCNET && StemNetworks.scnetNeedsPreparing(app)) {
                         set(track.id, StemProgress(StemProgress.Phase.PREPARING, 0f, model, Accelerator.NPU))
                         StemNetworks.openScnet(app, Accelerator.NPU, fast) { set(track.id, StemProgress(StemProgress.Phase.PREPARING, it, model, Accelerator.NPU)) }
                     } else null
+                    prepared?.let(leases::add)
                     set(track.id, StemProgress(StemProgress.Phase.READING, 0f, model))
                     // The network is opened while the song is read: on the NPU it takes several seconds to build, and the song takes longer to arrive.
                     val opening = async<AutoCloseable?>(Dispatchers.Default) {
-                        prepared ?: if (model == StemModel.SCNET) StemNetworks.openScnet(app, wanted, fast) else StemNetworks.open(app, model, if (model == StemModel.OPEN_UNMIX) Accelerator.CPU else wanted)
+                        prepared ?: (if (model == StemModel.SCNET) StemNetworks.openScnet(app, wanted, fast) else StemNetworks.open(app, model, if (model == StemModel.OPEN_UNMIX) Accelerator.CPU else wanted))?.also(leases::add)
                     }
                     // The song is read while it is separated: the separation reads what has arrived and waits for the rest, so reading costs no time of its own.
                     val song = LiveSong(SongCapture.estimate(track))
-                    val reading = async(Dispatchers.Default) { SongCapture.capture(app, track, song, { if (song.length == 0) set(track.id, StemProgress(StemProgress.Phase.READING, it * .2f, model)) }, { !jobs.containsKey(track.id) }) }
+                    val reading = async(Dispatchers.Default) { SongCapture.capture(app, track, song, { if (song.length == 0) set(track.id, StemProgress(StemProgress.Phase.READING, it * .2f, model)) }, { !me.isActive }) }
                     val network = opening.await()
                     if (network == null) { reading.cancel(); return@coroutineScope set(track.id, StemProgress(StemProgress.Phase.FAILED, model = model)) }
-                    network.use {
-                        val writer = store.Writer(track, model.id)
-                        val where = (network as? OpenNetwork)?.where ?: (network as? OpenScnet)?.where ?: Accelerator.CPU
-                        // Called after each chunk: with "keep cool", a rest as long as the phone's heat asks for before the next one.
-                        var lastChunk = System.currentTimeMillis()
-                        var rested = 0L
-                        val progress = { it: Float ->
-                            set(track.id, StemProgress(StemProgress.Phase.SEPARATING, it, model, where))
-                            val work = System.currentTimeMillis() - lastChunk
-                            val rest = if (cool) ThermalGovernor.restMs(work) else 0L
-                            if (rest > 0) { Thread.sleep(rest); rested += rest }
-                            lastChunk = System.currentTimeMillis()
-                        }
-                        ThermalGovernor.separating = true
-                        val cancelled = { jobs[track.id]?.isActive != true || song.failed || StemBattery.low(app, app.settings.state.value.stemsMinBattery) }
-                        val clock = StageClock(ScnetSeparator.STAGES)
-                        val separated = when (network) {
-                            is ScnetNetwork -> ScnetSeparator(network, clock = clock).separate(song, writer, progress, cancelled)
-                            else -> StemSeparator(network as OpenNetwork, power = power.coerceIn(2, 4)).separate(song, writer, progress, cancelled)
-                        }
-                        ThermalGovernor.separating = false
-                        if (rested > 0) Log.i("OpenTuneThermal", "rested ${rested / 1000} s while separating, to stay below throttling")
-                        val ok = separated && reading.await() && !song.failed
-                        Log.i("OpenTuneStems", "${track.title}: ${model.id} in ${(System.currentTimeMillis() - began) / 1000.0} s" + (if (network is ScnetNetwork) " ($clock)" else ""))
-                        if (ok) {
-                            writer.finish(); store.evict(limitMb * 1_000_000L, keep = track.id)
-                            set(track.id, StemProgress(StemProgress.Phase.DONE, 1f, model, where, (System.currentTimeMillis() - began) / 1000f))
-                        } else { writer.abort(); set(track.id, if (song.failed) StemProgress(StemProgress.Phase.FAILED, model = model) else null) }
+                    val writer = store.Writer(track, model.id).also { unfinished = it }
+                    val where = (network as? OpenNetwork)?.where ?: (network as? OpenScnet)?.where ?: Accelerator.CPU
+                    // Called after each chunk: with "keep cool", a rest as long as the phone's heat asks for before the next one.
+                    var lastChunk = System.currentTimeMillis()
+                    var rested = 0L
+                    val progress = { it: Float ->
+                        set(track.id, StemProgress(StemProgress.Phase.SEPARATING, it, model, where))
+                        val work = System.currentTimeMillis() - lastChunk
+                        val rest = if (cool) ThermalGovernor.restMs(work) else 0L
+                        if (rest > 0) { Thread.sleep(rest); rested += rest }
+                        lastChunk = System.currentTimeMillis()
                     }
+                    ThermalGovernor.separating = true
+                    val battery = BatteryWatch()
+                    val cancelled = { !me.isActive || song.failed || battery.low() }
+                    val clock = StageClock(ScnetSeparator.STAGES)
+                    val separated = when (network) {
+                        is ScnetNetwork -> ScnetSeparator(network, clock = clock).separate(song, writer, progress, cancelled)
+                        else -> StemSeparator(network as OpenNetwork, power = power.coerceIn(2, 4)).separate(song, writer, progress, cancelled)
+                    }
+                    ThermalGovernor.separating = false
+                    if (rested > 0) Log.i("OpenTuneThermal", "rested ${rested / 1000} s while separating, to stay below throttling")
+                    // Stopped on the way (the battery ran low): the song need not be read to its end.
+                    val broken = song.failed
+                    if (!separated) reading.cancel()
+                    val ok = separated && reading.await() && !song.failed
+                    Log.i("OpenTuneStems", "${track.title}: ${model.id} in ${(System.currentTimeMillis() - began) / 1000.0} s" + (if (network is ScnetNetwork) " ($clock)" else ""))
+                    if (ok) {
+                        writer.finish(); unfinished = null; store.evict(limitMb * 1_000_000L, keep = track.id)
+                        set(track.id, StemProgress(StemProgress.Phase.DONE, 1f, model, where, (System.currentTimeMillis() - began) / 1000f))
+                    } else set(track.id, if (broken || separated) StemProgress(StemProgress.Phase.FAILED, model = model) else null)
                 } } catch (e: CancellationException) { set(track.id, null); throw e }
                 catch (e: Throwable) { Log.w("OpenTuneStems", "separating ${track.title} failed", e); set(track.id, StemProgress(StemProgress.Phase.FAILED, model = model)) }
-                finally { ThermalGovernor.separating = false; freeLater() }
+                finally { unfinished?.abort(); leases.forEach { runCatching { it.close() } }; ThermalGovernor.separating = false; freeLater() }
             }
+        }
+        jobs[track.id] = job
+        job.invokeOnCompletion { jobs.remove(track.id, job) }
+        job.start()
+    }
+
+    /** The guard of the battery, asked once for every chunk of a song: the charge moves slowly, and asking the system for it is not free. */
+    private inner class BatteryWatch {
+        private var at = 0L
+        private var low = false
+        fun low(): Boolean {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (at == 0L || now - at > 15_000) { at = now; low = StemBattery.low(app, app.settings.state.value.stemsMinBattery) }
+            return low
         }
     }
 

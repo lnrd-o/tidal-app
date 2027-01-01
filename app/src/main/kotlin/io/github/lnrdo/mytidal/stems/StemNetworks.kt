@@ -79,33 +79,64 @@ class OrtStemNetwork internal constructor(
     override val frames get() = model.frames
     override val bins get() = model.bins
     private val inputName = session.inputNames.first()
-    private val input = FloatArray(2 * model.frames * model.bins)
+    private val outputName = session.outputNames.first()
+    private val values = 4 * 2 * model.frames * model.bins
+    private val shape = if (model.binsFirst) longArrayOf(1, 2, model.bins.toLong(), model.frames.toLong()) else longArrayOf(1, 2, model.frames.toLong(), model.bins.toLong())
 
+    // The input, the output and the result are made once and used again for every chunk. Made anew they are some 60 MB each time, native memory among them
+    // that is only given back when the garbage collector gets to it.
+    private val input = directFloats(2 * model.frames * model.bins)
+    private val inputTensor = OnnxTensor.createTensor(env, input, shape)
+    private val output: FloatBuffer?
+    private val outputTensor: OnnxTensor?
+    private val result = FloatArray(values)
+    private val strip = FloatArray(STRIP * model.frames)
+
+    init {
+        // The session writes straight into the buffer when the model says the shape of its output; a model that does not is read as it comes.
+        val given = runCatching { (session.outputInfo[outputName]?.info as? ai.onnxruntime.TensorInfo)?.shape }.getOrNull()
+        if (given != null && given.all { it > 0 } && given.fold(1L) { all, n -> all * n } == values.toLong()) {
+            output = directFloats(values); outputTensor = OnnxTensor.createTensor(env, output, given)
+        } else { output = null; outputTensor = null }
+    }
+
+    /** The result is the same array every time: it is good until the next call. */
     @Synchronized
     override fun estimate(magnitude: FloatArray): FloatArray {
         val f = model.frames; val b = model.bins
-        val shape: LongArray
-        val data: FloatArray
-        if (model.binsFirst) {
-            // [channel][frame][bin] to [channel][bin][frame]
-            for (c in 0 until 2) for (t in 0 until f) { val from = (c * f + t) * b; for (k in 0 until b) input[(c * b + k) * f + t] = magnitude[from + k] }
-            data = input; shape = longArrayOf(1, 2, b.toLong(), f.toLong())
-        } else { data = magnitude; shape = longArrayOf(1, 2, f.toLong(), b.toLong()) }
-        OnnxTensor.createTensor(env, FloatBuffer.wrap(data), shape).use { tensor ->
-            session.run(mapOf(inputName to tensor)).use { result ->
-                val out = (result[0] as OnnxTensor).floatBuffer
-                val all = FloatArray(out.remaining()); out.get(all)
-                if (!model.binsFirst) return all
-                // [stem][channel][bin][frame] to [stem][channel][frame][bin]
-                val turned = FloatArray(all.size)
-                for (sc in 0 until 8) { val base = sc * f * b; for (k in 0 until b) for (t in 0 until f) turned[base + t * b + k] = all[base + k * f + t] }
-                return turned
-            }
+        input.clear()
+        if (!model.binsFirst) input.put(magnitude, 0, 2 * f * b)
+        // [channel][frame][bin] to [channel][bin][frame], a strip of bins at a time, so that each line of memory is read once.
+        else for (c in 0 until 2) for (k0 in 0 until b step STRIP) {
+            val n = minOf(STRIP, b - k0)
+            for (t in 0 until f) { val from = (c * f + t) * b + k0; for (k in 0 until n) strip[k * f + t] = magnitude[from + k] }
+            input.put(strip, 0, n * f)
+        }
+        val feed = mapOf(inputName to inputTensor)
+        val to = outputTensor
+        if (to != null) { session.run(feed, mapOf(outputName to to)).close(); take(output!!.duplicate()) }
+        else session.run(feed).use { take((it[0] as OnnxTensor).floatBuffer) }
+        return result
+    }
+
+    private fun take(out: FloatBuffer) {
+        val f = model.frames; val b = model.bins
+        out.rewind()
+        if (!model.binsFirst) { out.get(result); return }
+        // [stem][channel][bin][frame] to [stem][channel][frame][bin]
+        for (sc in 0 until 8) for (k0 in 0 until b step STRIP) {
+            val n = minOf(STRIP, b - k0)
+            out.get(strip, 0, n * f)
+            for (t in 0 until f) { val at = (sc * f + t) * b + k0; for (k in 0 until n) result[at + k] = strip[k * f + t] }
         }
     }
 
-    override fun close() { session.close() }
+    override fun close() { session.close(); inputTensor.close(); outputTensor?.close() }
+
+    private companion object { const val STRIP = 32 }
 }
+
+internal fun directFloats(count: Int): FloatBuffer = java.nio.ByteBuffer.allocateDirect(count * 4).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
 
 /** SCNet, open, and where it runs: [Accelerator.NPU] when some of it runs there. */
 interface OpenScnet : ScnetNetwork, AutoCloseable {
@@ -119,17 +150,24 @@ class OrtScnetNetwork internal constructor(private val env: OrtEnvironment, priv
     override val bins get() = StemModel.SCNET.bins
     private val inputName = session.inputNames.first()
     private val outputName = session.outputNames.first()
+    private val input = ScnetInput(env, bins, frames)
     private val output = ScnetOutput(env, bins, frames)
 
     @Synchronized
     override fun run(input: FloatArray): FloatBuffer {
-        OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1, 4, bins.toLong(), frames.toLong())).use { tensor ->
-            session.run(mapOf(inputName to tensor), mapOf(outputName to output.tensor)).close()
-        }
+        session.run(mapOf(inputName to this.input.fill(input)), mapOf(outputName to output.tensor)).close()
         return output.buffer
     }
 
-    override fun close() { session.close(); output.close() }
+    override fun close() { session.close(); input.close(); output.close() }
+}
+
+/** Where SCNet reads its input: one buffer for every chunk. A tensor made from an array copies it into 16 MB of native memory each time. */
+class ScnetInput(env: OrtEnvironment, bins: Int, frames: Int) : AutoCloseable {
+    private val buffer = directFloats(4 * bins * frames)
+    private val tensor: OnnxTensor = OnnxTensor.createTensor(env, buffer, longArrayOf(1, 4, bins.toLong(), frames.toLong()))
+    fun fill(values: FloatArray): OnnxTensor { buffer.clear(); buffer.put(values, 0, buffer.capacity()); buffer.clear(); return tensor }
+    override fun close() { tensor.close() }
 }
 
 /**
@@ -137,7 +175,7 @@ class OrtScnetNetwork internal constructor(private val env: OrtEnvironment, priv
  * 62 MB more for each chunk, and ran a phone with a 512 MB heap out of memory.
  */
 class ScnetOutput(env: OrtEnvironment, bins: Int, frames: Int) : AutoCloseable {
-    val buffer: FloatBuffer = java.nio.ByteBuffer.allocateDirect(16 * bins * frames * 4).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+    val buffer: FloatBuffer = directFloats(16 * bins * frames)
     val tensor: OnnxTensor = OnnxTensor.createTensor(env, buffer, longArrayOf(1, 16, bins.toLong(), frames.toLong()))
     override fun close() { tensor.close() }
 }
@@ -152,15 +190,15 @@ class ScnetChain internal constructor(private val env: OrtEnvironment, private v
     override val frames get() = StemModel.SCNET.frames
     override val bins get() = StemModel.SCNET.bins
     override val where get() = if (parts.any { it.onNpu }) Accelerator.NPU else Accelerator.CPU
+    private val spectrum = ScnetInput(env, bins, frames)
     private val result = ScnetOutput(env, bins, frames)
 
     @Synchronized
     override fun run(input: FloatArray): FloatBuffer {
         val results = ArrayList<OrtSession.Result>(parts.size)
-        val spec = OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1, 4, bins.toLong(), frames.toLong()))
         try {
             val values = HashMap<String, OnnxTensor>()
-            values[this.input] = spec
+            values[this.input] = spectrum.fill(input)
             for (part in parts) {
                 val feed = part.inputs.associateWith { values.getValue(it) }
                 if (output in part.outputs) {
@@ -173,10 +211,10 @@ class ScnetChain internal constructor(private val env: OrtEnvironment, private v
                 }
             }
             return result.buffer
-        } finally { results.forEach { runCatching { it.close() } }; spec.close() }
+        } finally { results.forEach { runCatching { it.close() } } }
     }
 
-    override fun close() { parts.forEach { runCatching { it.session.close() } }; result.close() }
+    override fun close() { parts.forEach { runCatching { it.session.close() } }; spectrum.close(); result.close() }
 }
 
 /** What a song's separation with SCNet holds: the network, which goes back to the pool when this is closed. */
@@ -247,7 +285,30 @@ object StemNetworks {
     private fun crashMark(context: Context) = File(context.filesDir, "stems_trying_NPU_${BuildConfig.VERSION_CODE}")
 
     /** Whether the NPU has been found to crash or fail on this phone with this version of the app. */
-    fun npuCrashed(context: Context): Boolean = crashMark(context).exists()
+    fun npuCrashed(context: Context): Boolean = gaveUp(crashMark(context))
+
+    /**
+     * A mark is left while a graph is built, because a build that takes the whole app down cannot report it. But a mark that stays may also be of an app that
+     * the listener closed, or the system needed the memory of, in those seconds: so it takes two of them to give the NPU up. A build that failed and said so
+     * is not tried again.
+     */
+    private fun gaveUp(mark: File): Boolean = mark.exists() && runCatching { mark.readText() }.getOrDefault("failed").let { it == "failed" || (it.substringAfter("trying ", "").toIntOrNull() ?: 1) >= 2 }
+    private fun markTrying(mark: File) {
+        val before = runCatching { mark.readText() }.getOrNull()?.let { it.substringAfter("trying ", "").toIntOrNull() ?: 1 } ?: 0
+        runCatching { mark.writeText("trying ${before + 1}") }
+    }
+
+    /**
+     * The file that keeps the NPU graph of a model. Its name says what it was built from (the chip, the model file and the version of ONNX Runtime), so that a model
+     * that was downloaded again or an update of the runtime builds a new one; the ones before it are removed, which are as large as the models.
+     */
+    private fun graphFile(context: Context, model: File): File {
+        val folder = npuGraphs(context)
+        val name = "_${model.name}"
+        val current = "${chipName()}-${OrtEnvironment.getEnvironment().version.filter { it.isLetterOrDigit() }}-${model.length()}-${model.lastModified() / 1000}$name"
+        folder.listFiles()?.forEach { if (it.name.endsWith(name) && it.name != current) it.delete() }
+        return File(folder, current)
+    }
 
     /** Opens [model] on [wanted], falling back to the CPU. Returns null when the model file is not installed. Close what it returns when the song is done. */
     @Synchronized
@@ -259,15 +320,14 @@ object StemNetworks {
             EnsembleOpen(first, second)
         } else obtain(context, model, wanted) ?: return null
         users++
-        if (!pooling) return Lease(network) { users--; closeAll() }
-        return Lease(network) { synchronized(this) { users--; lastUsed = SystemClock.elapsedRealtime() } }
+        return Lease(network) { synchronized(this) { users--; lastUsed = SystemClock.elapsedRealtime(); if (!pooling) closeAll() } }
     }
 
     private var scnet: OpenScnet? = null
     private var scnetWanted: Accelerator? = null
     private var scnetFast = false
 
-    /** Where the NPU graph of SCNet's decoder is kept: it is built once, in a few seconds, and read back in a fraction of one. */
+    /** Where the NPU graphs are kept: each is built once, in a few seconds, and read back in a fraction of one. */
     private fun npuGraphs(context: Context) = File(context.noBackupFilesDir, "stems_npu").apply { mkdirs() }
 
     /**
@@ -276,7 +336,7 @@ object StemNetworks {
      */
     private fun npuPart(kind: String, outputs: List<String>, output: String) = kind == "decoder" || (kind != "front" && output in outputs)
 
-    private fun chipName() = (if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE).filter { it.isLetterOrDigit() }
+    private fun chipName() = (if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE).filter { it.isLetterOrDigit() }.ifBlank { "chip" }
     private fun partCrashMark(context: Context, file: String) = File(context.filesDir, "stems_trying_NPU_${BuildConfig.VERSION_CODE}_scnet_$file")
     private fun names(array: org.json.JSONArray) = (0 until array.length()).map(array::getString)
 
@@ -289,7 +349,7 @@ object StemNetworks {
         return (0 until parts.length()).any { i ->
             val p = parts.getJSONObject(i)
             npuPart(p.getString("kind"), names(p.getJSONArray("outputs")), json.getString("output")) &&
-                !File(npuGraphs(context), "${chipName()}_${p.getString("file")}").exists() && !partCrashMark(context, p.getString("file")).exists()
+                !graphFile(context, File(StemModel.partsFolder(context), p.getString("file"))).exists() && !gaveUp(partCrashMark(context, p.getString("file")))
         }
     }
 
@@ -331,17 +391,16 @@ object StemNetworks {
             val outputs = names(p.getJSONArray("outputs"))
             val path = if (fast && p.getString("kind") == "front") StemModel.fastFront(context).path else File(StemModel.partsFolder(context), file).path
             val mark = partCrashMark(context, file)
-            val npu = wanted == Accelerator.NPU && npuPart(p.getString("kind"), outputs, output) && !mark.exists()
+            val npu = wanted == Accelerator.NPU && npuPart(p.getString("kind"), outputs, output) && !gaveUp(mark)
             var session: OrtSession? = null
             if (npu) {
-                val graph = File(npuGraphs(context), "${chipName()}_$file")
+                val graph = graphFile(context, File(path))
                 fun options() = OrtSession.SessionOptions().apply {
                     setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                     addConfigEntry("session.disable_cpu_ep_fallback", "1")
                     addQnn(mapOf("backend_path" to "libQnnHtp.so", "htp_performance_mode" to npuMode, "enable_htp_fp16_precision" to "1", "vtcm_mb" to "8"))
                 }
-                // A build that takes the whole app down cannot report it, so a mark is left while it runs: that part stays on the CPU from then on.
-                runCatching { mark.writeText("trying") }
+                markTrying(mark)
                 session = (if (graph.exists()) runCatching { options().use { env.createSession(graph.path, it) } }.onFailure { graph.delete() }.getOrNull() else null)
                     ?: runCatching {
                         options().apply { addConfigEntry("ep.context_enable", "1"); addConfigEntry("ep.context_embed_mode", "1"); addConfigEntry("ep.context_file_path", graph.path) }
@@ -374,7 +433,7 @@ object StemNetworks {
     private fun obtain(context: Context, model: StemModel, wanted: Accelerator): OrtStemNetwork? {
         if (pooling) pool[model]?.let { return it }
         val network = build(context, model, wanted) ?: return null
-        if (pooling) pool[model] = network else pool[model] = network
+        pool[model] = network
         return network
     }
 
@@ -383,12 +442,12 @@ object StemNetworks {
         val tryNpu = wanted == Accelerator.NPU && model == StemModel.SPLEETER && !npuCrashed(context)
         if (tryNpu) {
             val mark = crashMark(context)
-            // A build that takes the whole app down cannot report it, so a mark is left while it runs.
-            runCatching { mark.writeText("trying") }
+            markTrying(mark)
             val began = SystemClock.elapsedRealtime()
             val opened = runCatching {
-                val chip = (if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE).filter { it.isLetterOrDigit() }
-                val cached = File(context.cacheDir, "stems_spleeter_npu_$chip.onnx")
+                // Where versions before 1.2.7 kept it.
+                context.cacheDir.listFiles()?.forEach { if (it.name.startsWith("stems_spleeter_npu_")) it.delete() }
+                val cached = graphFile(context, model.path(context))
                 fun options() = OrtSession.SessionOptions().apply {
                     setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                     addConfigEntry("session.disable_cpu_ep_fallback", "1")

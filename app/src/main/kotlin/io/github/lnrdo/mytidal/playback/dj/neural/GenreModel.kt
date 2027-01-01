@@ -50,8 +50,9 @@ object GenreModel {
     /** Opens the network on the GPU when [gpu] is asked and the GPU can run it, else on the CPU. A GPU that failed, or crashed the app, is not tried again. */
     @Synchronized
     private fun open(context: Context, gpu: Boolean): OrtSession {
+        // Before the choice: a GPU that took the app down the last time must not be tried once more. The mark stays, so that it holds until the app is updated.
+        if (Accelerator.GPU !in mutableState.value.failed && crashMark(context).exists()) mutableState.value = mutableState.value.copy(failed = mutableState.value.failed + Accelerator.GPU)
         val wanted = if (gpu && Accelerator.GPU !in mutableState.value.failed) Accelerator.GPU else Accelerator.CPU
-        if (crashMark(context).exists()) { mutableState.value = mutableState.value.copy(failed = mutableState.value.failed + Accelerator.GPU); crashMark(context).delete() }
         session?.let { if (sessionOn == wanted || wanted == Accelerator.CPU && sessionOn != null && !gpu) return it }
         session?.close(); session = null; sessionOn = null
         val bytes = context.assets.open("yamnet/yamnet.onnx").use { it.readBytes() }

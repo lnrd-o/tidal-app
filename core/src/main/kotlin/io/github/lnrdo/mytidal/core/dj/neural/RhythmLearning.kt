@@ -58,7 +58,7 @@ class StreamingResampler(private val from: Int, private val to: Int = LogMel.SAM
             }
             val v = if (weights != 0.0) sum / weights else 0.0
             if (outCount == out.size) out = out.copyOf(out.size * 2)
-            out[outCount++] = (v * 32767.0).coerceIn(-32768.0, 32767.0).toInt().toShort()
+            out[outCount++] = Math.round(v * 32768.0).coerceIn(-32768L, 32767L).toInt().toShort()
             nextOut++
         }
         // What no later output can reach is dropped.

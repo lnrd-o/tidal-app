@@ -1,0 +1,1 @@
+- The stems are mixed onto the song itself instead of replacing it. With every stem at 100% the song is heard exactly as it is, and with a stem muted only that stem is taken out, so the rest keeps its full quality, also above 44.1 kHz. The place of the stems is checked against the sound to the sample; where it cannot be found, the mix is made of the stems alone, as before.

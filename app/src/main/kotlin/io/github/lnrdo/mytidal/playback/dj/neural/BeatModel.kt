@@ -53,7 +53,6 @@ object BeatModel {
     private var logMel: LogMel? = null
     /** The frames in one window of the model that ships: 500 (10 s), which keeps the graph small enough for the NPU to build. */
     private var window = 500
-    private var model: ByteArray? = null
 
     private val mutableState = MutableStateFlow(BeatModelState())
     val state: StateFlow<BeatModelState> = mutableState.asStateFlow()
@@ -62,13 +61,15 @@ object BeatModel {
     private val runs = ArrayDeque<Pair<Long, Long>>()
 
     private fun load(context: Context) {
-        if (model == null) model = context.assets.open("beatthis/beat_this_small0.onnx").use { it.readBytes() }
         if (logMel == null) {
             val bytes = context.assets.open("beatthis/mel_fb_513x128.bin").use { it.readBytes() }
             val floats = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
             logMel = LogMel(FloatArray(floats.remaining()).also { floats.get(it) })
         }
     }
+
+    /** The model file, read each time a session is made: kept, it would hold its size in memory for as long as the app runs. */
+    private fun model(context: Context) = context.assets.open("beatthis/beat_this_small0.onnx").use { it.readBytes() }
 
     private fun options(on: Accelerator): OrtSession.SessionOptions = OrtSession.SessionOptions().apply {
         // Threads that spin between operations only burn power: D'JAI reads every song, so it adds up.
@@ -148,15 +149,17 @@ object BeatModel {
      * sessions load it instead of building it again, which takes seconds and much memory.
      */
     private fun create(context: Context, on: Accelerator): OrtSession {
-        if (on != Accelerator.NPU) return env.createSession(model!!, options(on))
-        val cached = java.io.File(context.cacheDir, "beatthis_npu_${chipName}.onnx")
+        if (on != Accelerator.NPU) return env.createSession(model(context), options(on))
+        // The version is in the name: an update can bring another model or another runtime, and a graph of the old ones would go on being used.
+        val cached = java.io.File(context.cacheDir, "beatthis_npu_${chipName}_${io.github.lnrdo.mytidal.BuildConfig.VERSION_CODE}.onnx")
+        context.cacheDir.listFiles()?.forEach { if (it.name.startsWith("beatthis_npu_") && it.name != cached.name) it.delete() }
         if (cached.exists()) runCatching { return env.createSession(cached.path, options(on)) }.onFailure { cached.delete() }
         val build = options(on).apply {
             addConfigEntry("ep.context_enable", "1")
             addConfigEntry("ep.context_embed_mode", "1")
             addConfigEntry("ep.context_file_path", cached.path)
         }
-        return env.createSession(model!!, build)
+        return env.createSession(model(context), build)
     }
 
     /** The network's chance of a beat and of a downbeat, as logits, for one window of 1500 frames of 128 values. */

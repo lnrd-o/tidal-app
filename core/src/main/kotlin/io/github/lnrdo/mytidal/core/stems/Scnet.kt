@@ -12,7 +12,7 @@ import kotlin.math.sqrt
 interface ScnetNetwork {
     val frames: Int
     val bins: Int
-    /** The result, read at absolute places (the buffer's position does not matter); it is only good until the next run. */
+    /** The result, from the start of the buffer (its position does not matter); it is only good until the next run. */
     fun run(input: FloatArray): java.nio.FloatBuffer
 }
 
@@ -32,6 +32,8 @@ class ScnetSeparator(private val network: ScnetNetwork, private val size: Int = 
     companion object {
         /** The stages that [clock] measures: waiting for the song, the forward transform, normalising, the network, unpacking, the inverse, writing. */
         val STAGES = listOf("read", "forward", "pack", "network", "unpack", "inverse", "write")
+        /** The bins that are turned at once between the order of the transform and that of the network. */
+        private const val STRIP = 32
     }
 
     private inline fun <T> stage(index: Int, work: () -> T): T = clock?.time(index, work) ?: work()
@@ -90,18 +92,31 @@ class ScnetSeparator(private val network: ScnetNetwork, private val size: Int = 
                 // Both channels in one transform per frame, the frames shared by two workers.
                 stage(1) { parallel(2) { w -> transforms[w].forwardPair(inL, inR, w * frames / 2, (w + 1) * frames / 2, re[0], im[0], re[1], im[1]) } }
                 val (m, d) = stage(2) {
-                    var sum = 0.0; var squares = 0.0
-                    for (c in 0 until 2) for (f in 0 until frames) for (b in 0 until bins) {
-                        val r = re[c][f * bins + b] / scale; val i = im[c][f * bins + b] / scale
-                        x[((c * 2) * bins + b) * frames + f] = r; x[((c * 2 + 1) * bins + b) * frames + f] = i
-                        sum += r + i; squares += r.toDouble() * r + i.toDouble() * i
+                    // The network wants the frames of a bin together and the transform gives the bins of a frame together: the turn is made in strips of
+                    // [STRIP] bins, so that each line of memory is read and written once and not once for each value in it.
+                    val sums = DoubleArray(2); val squares = DoubleArray(2)
+                    parallel(2) { c ->
+                        val r = re[c]; val q = im[c]; val real = c * 2 * bins; val imaginary = real + bins
+                        var sum = 0.0; var square = 0.0
+                        for (b0 in 0 until bins step STRIP) {
+                            val b1 = min(bins, b0 + STRIP)
+                            for (f in 0 until frames) {
+                                val base = f * bins
+                                for (b in b0 until b1) {
+                                    val u = r[base + b] / scale; val v = q[base + b] / scale
+                                    x[(real + b) * frames + f] = u; x[(imaginary + b) * frames + f] = v
+                                    sum += u + v; square += u.toDouble() * u + v.toDouble() * v
+                                }
+                            }
+                        }
+                        sums[c] = sum; squares[c] = square
                     }
                     val count = x.size.toDouble()
-                    val mean = sum / count
-                    val deviation = sqrt(max(0.0, (squares - count * mean * mean) / (count - 1)))
+                    val mean = (sums[0] + sums[1]) / count
+                    val deviation = sqrt(max(0.0, (squares[0] + squares[1] - count * mean * mean) / (count - 1)))
                     val mf = mean.toFloat(); val df = deviation.toFloat()
                     val divisor = 1e-5f + df
-                    for (i in x.indices) x[i] = (x[i] - mf) / divisor
+                    parallel(4) { w -> for (i in w * (x.size / 4) until if (w == 3) x.size else (w + 1) * (x.size / 4)) x[i] = (x[i] - mf) / divisor }
                     mf to df
                 }
                 val out = stage(3) { network.run(x) }
@@ -114,9 +129,17 @@ class ScnetSeparator(private val network: ScnetNetwork, private val size: Int = 
                     parallel(8) { job ->
                         val st = job / 2; val c = job % 2
                         val r = sr[st][c]; val q = si[st][c]
-                        for (f in 0 until frames) for (b in 0 until bins) {
-                            r[f * bins + b] = (out.get(((st * 4 + c * 2) * bins + b) * frames + f) * d + m) * scale
-                            q[f * bins + b] = (out.get(((st * 4 + c * 2 + 1) * bins + b) * frames + f) * d + m) * scale
+                        // In strips, as above. Read value by value across the result, which is 62 MB, this took a tenth of the whole separation.
+                        val from = out.duplicate()
+                        val rows = FloatArray(STRIP * frames); val rows2 = FloatArray(STRIP * frames)
+                        for (b0 in 0 until bins step STRIP) {
+                            val n = min(bins - b0, STRIP)
+                            from.position(((st * 4 + c * 2) * bins + b0) * frames); from.get(rows, 0, n * frames)
+                            from.position(((st * 4 + c * 2 + 1) * bins + b0) * frames); from.get(rows2, 0, n * frames)
+                            for (f in 0 until frames) {
+                                val base = f * bins + b0
+                                for (b in 0 until n) { r[base + b] = (rows[b * frames + f] * d + m) * scale; q[base + b] = (rows2[b * frames + f] * d + m) * scale }
+                            }
                         }
                     }
                     parallel(2) { c ->

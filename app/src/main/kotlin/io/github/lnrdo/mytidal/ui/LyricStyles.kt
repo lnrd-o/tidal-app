@@ -153,13 +153,19 @@ fun lyricSize(width: Dp, choice: Int): TextUnit {
 @Composable
 private fun lyricText(style: LyricStyle, size: TextUnit, align: TextAlign = TextAlign.Start) =
     if (style == LyricStyle.Typewriter) TextStyle(fontFamily = AppFonts.mono, fontWeight = FontWeight.Medium, fontSize = size * .78f, lineHeight = size, textAlign = align)
-    else TextStyle(fontFamily = AppFonts.body, fontWeight = FontWeight.Bold, fontSize = size, lineHeight = size * 1.14f, letterSpacing = (-.02).em, textAlign = align)
+    else TextStyle(fontFamily = AppFonts.body, fontWeight = FontWeight.Bold, fontSize = size, lineHeight = size * 1.14f,
+        // Letters that move on their own need a little air, or the edge of one is drawn with the next.
+        letterSpacing = (if (style == LyricStyle.Wave || style == LyricStyle.Drop) .03 else if (style == LyricStyle.Mist) .008 else -.02).em, textAlign = align)
 
 /** A part of a line that moves as one: a letter, or a whole word in the scripts whose letters are joined. */
 private class Piece(val rect: Rect, val fromMs: Long, val word: Int)
 
 /** A line that is laid out, with the place and the time of each of its parts. */
 private class LineInk(val layout: TextLayoutResult, val words: List<WordTime>) {
+    /** How far over and under its row a letter may be drawn. Between two rows that is next to nothing, or parts of the other row would be drawn with it. */
+    fun above(r: Rect) = r.height * if (r.top <= 1f) .15f else .05f
+    fun below(r: Rect) = if (r.bottom >= layout.size.height - 1f) r.height * .15f else r.height * .07f
+
     // Found out only for the line that sings: the others are drawn as they are.
     val wordParts: List<Piece> by lazy(LazyThreadSafetyMode.NONE) { parts(true) }
     val letters: List<Piece> by lazy(LazyThreadSafetyMode.NONE) {
@@ -217,7 +223,7 @@ private fun DrawScope.part(ink: LineInk, piece: Piece, color: Color, alpha: Floa
         translate(dx, dy)
         if (turn != 0f) rotate(turn, r.center)
         if (scale != 1f) scale(scale, scale, r.center)
-        clipRect(r.left - spill, r.top - r.height * .15f - spill, r.right + spill, r.bottom + r.height * .15f + spill)
+        clipRect(r.left - spill, r.top - ink.above(r) - spill, r.right + spill, r.bottom + ink.below(r) + spill)
     }) { write(ink.layout, color, alpha = alpha, shadow = shadow) }
 }
 
@@ -227,10 +233,19 @@ private fun DrawScope.sing(style: LyricStyle, ink: LineInk, now: Long, bass: Flo
     when (style) {
         // What is sung is full; what is to come waits a shade below.
         LyricStyle.Classic, LyricStyle.Cylinder -> for (p in ink.wordParts) part(ink, p, base, .55f + .45f * settle((now - p.fromMs + 80) / 260f))
-        LyricStyle.Mist -> for (p in ink.letters) {
-            val q = settle((now - p.fromMs + 250) / 750f)
-            part(ink, p, base.copy(alpha = .8f), (1f - q) * .30f, dy = (1f - q) * unit * .12f, scale = 1f + (1f - q) * .35f, shadow = Shadow(base, blurRadius = unit * .5f))
-            part(ink, p, base, q, dy = (1f - q) * unit * .22f, scale = 1f + (1f - q) * .22f)
+        LyricStyle.Mist -> {
+            // The fog is the blur of the whole line alone: the line itself is written far to the side and only its shadow falls here. Each letter clears its own part.
+            val far = size.width * 2f + 100f
+            val fog = Shadow(base, Offset(far, 0f), unit * .3f)
+            val last = ink.layout.size.height - 1f
+            for ((i, p) in ink.letters.withIndex()) {
+                val q = settle((now - p.fromMs + 250) / 750f)
+                // The parts of the fog lie edge to edge, over the spaces too, and it runs out freely around the line.
+                val before = ink.letters.getOrNull(i - 1)?.rect?.takeIf { it.top == p.rect.top }; val after = ink.letters.getOrNull(i + 1)?.rect?.takeIf { it.top == p.rect.top }
+                val left = if (before == null) p.rect.left - unit else p.rect.left; val right = if (after == null) p.rect.right + unit else maxOf(p.rect.right, after.left)
+                if (q < 1f) clipRect(left, if (p.rect.top <= 1f) -unit * .6f else p.rect.top, right, if (p.rect.bottom >= last) last + unit * .6f else p.rect.bottom) { translate(-far, -q * unit * .1f) { write(ink.layout, base, alpha = (1f - q) * .5f, shadow = fog) } }
+                part(ink, p, base, q, dy = (1f - q) * unit * .18f, scale = 1f + (1f - q) * .15f)
+            }
         }
         LyricStyle.Typewriter -> {
             var last: Piece? = null
@@ -290,12 +305,13 @@ private fun DrawScope.sing(style: LyricStyle, ink: LineInk, now: Long, bass: Flo
             if (x > 0f) part(ink, p, base, (x * 5f).coerceAtMost(1f), dy = (bounce(x) - 1f) * unit * 1.9f, turn = (1f - bounce(x)) * if (i % 2 == 0) 22f else -22f)
         }
         LyricStyle.Echo -> {
-            val middle = Offset(size.width * .5f, size.height / 2f)
+            // The echoes grow away from where the line begins, so that none of them runs off that edge.
+            val middle = Offset(if (ink.layout.getParagraphDirection(0) == androidx.compose.ui.text.style.ResolvedTextDirection.Rtl) size.width else 0f, size.height / 2f)
             val since = ((now - ink.words.first().fromMs + 250) / 500f).coerceIn(0f, 1f)
             for (k in 4 downTo 1) withTransform({
-                scale(1f + k * .045f * (.35f + bass) * settle(since), 1f + k * .11f * (.35f + bass) * settle(since), middle)
+                scale(1f + k * .018f * (.35f + bass) * settle(since), 1f + k * .11f * (.35f + bass) * settle(since), middle)
                 translate(0f, -k * unit * .05f * (1f + bass))
-            }) { write(ink.layout, accent, alpha = .42f / k * settle(since), drawStyle = Stroke(unit * .022f, join = StrokeJoin.Round)) }
+            }) { write(ink.layout, accent, alpha = .34f / k * settle(since)) }
             write(ink.layout, base)
         }
         LyricStyle.Focus, LyricStyle.Poster -> for (p in ink.wordParts) {
@@ -415,7 +431,7 @@ private fun FocusPhrase(text: String, startMs: Long, endMs: Long, clock: LyricCl
         val style = lyricText(LyricStyle.Focus, 1.sp, TextAlign.Center)
         val wide = constraints.maxWidth; val tall = (constraints.maxHeight * .9f).toInt()
         val size = remember(text, wide, tall, least) {
-            fun sized(sp: Float) = style.copy(fontSize = sp.sp, lineHeight = (sp * 1.1f).sp)
+            fun sized(sp: Float) = style.copy(fontSize = sp.sp, lineHeight = (sp * 1.16f).sp)
             fun fits(sp: Float) = measurer.measure(text, sized(sp), constraints = Constraints(maxWidth = wide)).size.height <= tall &&
                 text.split(' ').all { measurer.measure(it, sized(sp), softWrap = false, maxLines = 1).size.width <= wide }
             var low = 12f; var high = maxOf(96f, least.value * 1.6f)
@@ -426,7 +442,7 @@ private fun FocusPhrase(text: String, startMs: Long, endMs: Long, clock: LyricCl
         Text(text, Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).drawWithContent {
             val line = ink.value
             if (!moving || line == null || words.isEmpty()) drawContent() else sing(LyricStyle.Focus, line, clock.position.value, 0f, base, accent)
-        }, style = style.copy(fontSize = size.sp, lineHeight = (size * 1.1f).sp), color = base, onTextLayout = { if (ink.value?.layout !== it) ink.value = LineInk(it, words) })
+        }, style = style.copy(fontSize = size.sp, lineHeight = (size * 1.16f).sp), color = base, onTextLayout = { if (ink.value?.layout !== it) ink.value = LineInk(it, words) })
     }
 }
 
@@ -458,13 +474,14 @@ private fun PosterPhrase(text: String, startMs: Long, endMs: Long, clock: LyricC
             val now = if (moving) clock.position.value else Long.MAX_VALUE / 4
             page.forEachIndexed { n, line ->
                 val x = (now - line.ink.words.first().fromMs + 260) / 420f
-                if (x <= 0f) return@forEachIndexed
+                // The rows that are still to come stand faintly in their places, so that the page is a page from the first word.
+                if (x <= 0f) { translate((size.width - line.ink.layout.size.width) / 2f, line.top) { write(line.ink.layout, if (n % 2 == 0) base else accent, alpha = .10f) }; return@forEachIndexed }
                 val q = settle(x)
-                val from = (1f - q) * size.width * if (n % 2 == 0) -.5f else .5f
+                val from = (1f - q) * size.width * if (n % 2 == 0) -.12f else .12f
                 translate(from + (size.width - line.ink.layout.size.width) / 2f, line.top) {
-                    // Every other row is set in the accent; a word is an outline until it is sung.
+                    // Every other row is set in the accent; a word is faint until it is sung.
                     val colour = if (n % 2 == 0) base else accent
-                    write(line.ink.layout, colour, alpha = .5f * q, drawStyle = Stroke(1.5.dp.toPx()))
+                    write(line.ink.layout, colour, alpha = .10f + .1f * q)
                     for (p in line.ink.wordParts) part(line.ink, p, colour, settle((now - p.fromMs + 60) / 200f))
                 }
             }

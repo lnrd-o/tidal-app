@@ -129,6 +129,8 @@ class MixContext(
     val last: Recipe? = null, val sinceSpin: Int = Int.MAX_VALUE,
     /** A number of the pair of songs, so that sets differ and the same pair is always mixed alike. */
     val seed: Int = 0,
+    /** Where D'JAI would leave this song, the best first, and where it would enter the next one. See [AutoCues.pair]. */
+    val exits: List<MixSpot> = emptyList(), val entry: MixSpot? = null,
 )
 
 /**
@@ -176,8 +178,15 @@ object RecipePlanner {
         val earliest = c.posOutgoing + MixScheduler.LEAD_SECONDS * c.rateOutgoing
         val silence = c.a.cues.firstOrNull { it.kind == CueKind.END && it.frame > earliest }?.frame
         val latest = min(c.endOutgoing, silence ?: c.endOutgoing) - MixScheduler.TAIL_SECONDS * c.rateOutgoing
-        val anchor = c.exitAt?.takeIf { it >= c.posOutgoing } ?: c.a.cues.firstOrNull { it.kind == CueKind.OUTRO && it.frame >= c.posOutgoing }?.frame
-        val drop = c.b.cues.firstOrNull { it.kind == CueKind.DROP }?.frame
+        // Where the song is left, each with its cost: the listener's cue, else the spots that fit the next song, else the outro.
+        class Anchor(val frame: Double, val cost: Double, val spot: Spot?)
+        val anchors: List<Anchor> = c.exitAt?.takeIf { it >= c.posOutgoing }?.let { listOf(Anchor(it, 0.0, null)) } ?: c.exits.filter { it.frame >= c.posOutgoing }.map { Anchor(it.frame, it.cost, it.spot) }.ifEmpty {
+            listOfNotNull(c.a.cues.firstOrNull { it.kind == CueKind.OUTRO && it.frame >= c.posOutgoing }?.let { Anchor(it.frame, 0.0, Spot.OUTRO) }) }
+        // What comes just as the next song takes over: its drop, or its first chorus.
+        val landing = c.entry?.takeIf { it.spot != Spot.INTRO } ?: c.b.cues.firstOrNull { it.kind == CueKind.DROP }?.let { MixSpot(Spot.DROP, it.frame) }
+        val drop = landing?.frame
+        // The song is better begun at its start: what lands on the drop then costs more.
+        val calm = c.entry?.spot == Spot.INTRO
         val origin = c.b.origin ?: gridB.nextDownbeat(c.firstIncoming)
         // The bar in which the next song is first sung.
         val voice = c.voicesIn?.let { v -> v.map.firstMs?.let { gridB.nextDownbeat(v.frameOf(it) - gridB.periodSamples * (gridB.beatsPerBar - .5)) } }
@@ -187,36 +196,39 @@ object RecipePlanner {
             val lengthOut = (total * beatOut).roundToInt()
             if (shape.blend > 32 && lengthOut > MAX_SECONDS * c.outRate) continue
             // Where the next song can be come into, each with what it costs.
-            val entries = ArrayList<Triple<Double, Boolean, Double>>()
+            class Entry(val frame: Double, val spot: Spot?, val cost: Double)
+            val entries = ArrayList<Entry>()
             fun before(frame: Double, beats: Int) = frame - beats * gridB.periodSamples
             when {
                 shape.loop > 0 -> {
                     // The loop is for an intro that is too short: what follows it comes just when the loop lets go.
                     val target = drop ?: voice ?: continue
                     if (c.enterAt != null || before(target, blend) >= c.firstIncoming) continue
-                    entries.add(Triple(before(target, loop), target == drop, 0.0))
+                    entries.add(Entry(before(target, loop), if (target == drop) landing!!.spot else Spot.VOICE, 0.0))
                 }
                 // The listener's cue, on the nearest beat: the beats of the two songs must meet.
-                c.enterAt != null -> if (!shape.needsDrop) entries.add(Triple(gridB.anchorSample + Math.round((c.enterAt - gridB.anchorSample) / gridB.periodSamples) * gridB.periodSamples, false, 0.0))
+                c.enterAt != null -> if (!shape.needsDrop) entries.add(Entry(gridB.anchorSample + Math.round((c.enterAt - gridB.anchorSample) / gridB.periodSamples) * gridB.periodSamples, null, 0.0))
                 else -> {
                     val atDrop = drop?.let { before(it, blend) }?.takeIf { it >= c.firstIncoming }
-                    if (atDrop != null) entries.add(Triple(atDrop, true, 0.0))
+                    if (atDrop != null) entries.add(Entry(atDrop, landing!!.spot, if (calm) 1.0 else 0.0))
                     if (!shape.needsDrop) {
-                        entries.add(Triple(origin, false, if (atDrop != null) 1.0 else 0.0))
-                        voice?.let { before(it, blend) }?.takeIf { it > origin }?.let { entries.add(Triple(it, false, if (atDrop != null) 1.2 else .3)) }
+                        entries.add(Entry(origin, Spot.INTRO, if (atDrop != null && !calm) 1.0 else 0.0))
+                        voice?.let { before(it, blend) }?.takeIf { it > origin }?.let { entries.add(Entry(it, Spot.VOICE, if (atDrop != null && !calm) 1.2 else .3)) }
                     }
                 }
             }
-            for (k in 0..3) for (anchored in if (anchor != null) listOf(true, false) else listOf(false)) {
-                val from = if (anchored) max(earliest, anchor!! - period) else earliest
+            for (k in 0..3) for (n in 0..anchors.size) {
+                val anchor = anchors.getOrNull(n)
+                val from = if (anchor != null) max(earliest, anchor.frame - period) else earliest
                 val swapFrame = MixScheduler.nextBoundary(gridA, c.a.origin, from + blend * period) + k * MixScheduler.PHRASE_BEATS / 4 * perBar * period
                 val start = swapFrame - blend * period
                 if (start < earliest || start + lengthOut.toDouble() * c.rateOutgoing / c.outRate > latest) continue
-                for ((enter, onDrop, extra) in entries) {
+                for (entry in entries) {
+                    val enter = entry.frame
                     if (enter < c.firstIncoming) continue
                     val steps = steps(shape.recipe, blend, tail, loop, c)
-                    val plan = MixPlan(c.outgoing, c.incoming, start, enter, lengthOut, c.decision.speedIncoming, MixKind.BEAT, blend, tail, blend.toDouble() / total, dropEntry = onDrop, recipe = shape.recipe, steps = steps)
-                    val now = shape.bias + jitter(c, shape.recipe) + extra + k * WAIT_COST + (if (anchor != null && !anchored) ANCHOR_COST else 0.0)
+                    val plan = MixPlan(c.outgoing, c.incoming, start, enter, lengthOut, c.decision.speedIncoming, MixKind.BEAT, blend, tail, blend.toDouble() / total, dropEntry = entry.spot == Spot.DROP || entry.spot == Spot.CHORUS, recipe = shape.recipe, steps = steps, exit = anchor?.spot, entry = entry.spot)
+                    val now = shape.bias + jitter(c, shape.recipe) + entry.cost + k * WAIT_COST + (anchor?.cost ?: if (anchors.isNotEmpty()) ANCHOR_COST else 0.0)
                     // The voices are only looked at where they can still change the choice.
                     if (now >= cost) continue
                     val whole = now + CLASH_COST * clash(plan, c)
@@ -254,7 +266,14 @@ object RecipePlanner {
     private const val BASS = 2
 
     private fun soft(c: MixContext): MixPlan? {
-        val base = { echo: Boolean -> MixScheduler.schedule(c.outgoing, c.incoming, c.decision, c.a, c.b, c.rateOutgoing, c.rateIncoming, c.outRate, c.posOutgoing, c.endOutgoing, c.firstIncoming, echo = echo) }
+        // The middle of a soft blend falls on the best spot that is still ahead, as it would on an outro, and on the drop or the chorus of the next song when that was chosen.
+        val exit = if (c.exitAt != null) MixSpot(Spot.OUTRO, c.exitAt) else c.exits.firstOrNull { it.frame >= c.posOutgoing }
+        val leaving = if (exit == null) c.a else c.a.withCues(c.a.cues.filter { it.kind != CueKind.OUTRO } + CueMark(CueKind.OUTRO, exit.frame))
+        fun base(echo: Boolean): MixPlan? {
+            val plan = MixScheduler.schedule(c.outgoing, c.incoming, c.decision, leaving, c.b, c.rateOutgoing, c.rateIncoming, c.outRate, c.posOutgoing, c.endOutgoing, c.firstIncoming, echo = echo) ?: return null
+            val at = c.entry?.takeIf { it.spot != Spot.INTRO && c.enterAt == null }?.let { it.frame - plan.lengthOut / 2.0 * c.rateIncoming / c.outRate }?.takeIf { it >= c.firstIncoming }
+            return plan.copy(startIncoming = at ?: plan.startIncoming, exit = exit?.spot.takeIf { c.exitAt == null }, entry = if (at != null) c.entry.spot else Spot.INTRO)
+        }
         if (!c.recipes) return base(false)
         spin(c)?.let { return it }
         val plan = base(true) ?: return null
@@ -283,7 +302,7 @@ object RecipePlanner {
         val earliest = c.posOutgoing + MixScheduler.LEAD_SECONDS * c.rateOutgoing
         val latest = c.endOutgoing - MixScheduler.TAIL_SECONDS * c.rateOutgoing
         val perBar = grid.beatsPerBar
-        val anchor = c.exitAt?.takeIf { it > earliest } ?: c.a.cues.firstOrNull { it.kind == CueKind.OUTRO && it.frame > earliest }?.frame ?: earliest
+        val anchor = c.exitAt?.takeIf { it > earliest } ?: c.exits.firstOrNull { it.frame > earliest }?.frame ?: c.a.cues.firstOrNull { it.kind == CueKind.OUTRO && it.frame > earliest }?.frame ?: earliest
         var change = MixScheduler.nextBoundary(grid, c.a.origin, max(anchor, earliest + perBar * period))
         // It is not spun back in the middle of a line, when another phrase is near.
         c.voicesOut?.let { v -> val block = MixScheduler.PHRASE_BEATS / 4 * perBar * period; for (k in 0..2) { val at = change + k * block; if (at + perBar * period <= latest && !v.at(at - period)) { change = at; break } } }

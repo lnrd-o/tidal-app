@@ -32,7 +32,8 @@ object ThermalGovernor {
     fun init(context: Context) {
         val manager = context.getSystemService(PowerManager::class.java) ?: return
         power = manager
-        if (Build.VERSION.SDK_INT >= 29) {
+        // Some systems refuse the listener: the app then starts without it, and still reads the headroom.
+        if (Build.VERSION.SDK_INT >= 29) runCatching {
             status = manager.currentThermalStatus
             manager.addThermalStatusListener(context.mainExecutor) { s -> status = s; Log.i("OpenTuneThermal", "thermal status $s"); update(force = true) }
         }

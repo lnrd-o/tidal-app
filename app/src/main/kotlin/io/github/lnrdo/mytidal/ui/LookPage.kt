@@ -156,7 +156,8 @@ private fun <T : Enum<T>> StylePicker(styles: List<T>, selected: T, name: (T) ->
 @Composable
 private fun Picks(options: List<Pair<String, Int>>, selected: String, hint: Int? = null, onSelect: (String) -> Unit) {
     Column(Modifier.padding(horizontal = 24.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((id, name) in options) FilterChip(selected == id, { onSelect(id) }, { Text(stringResource(name)) }) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((id, name) in options) FilterChip(selected == id, { onSelect(id) }, { Text(stringResource(name)) },
+            colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary, selectedLabelColor = MaterialTheme.colorScheme.onPrimary)) }
         if (hint != null) Text(stringResource(hint), Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

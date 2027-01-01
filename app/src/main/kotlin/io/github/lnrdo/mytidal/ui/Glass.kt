@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.translate
@@ -73,7 +74,8 @@ fun Modifier.blurPane(shape: Shape, fill: Float = .5f, blur: Dp = 26.dp): Modifi
     val soft = LocalSoftBehind.current
     val body = when {
         (soft || backdrop != null) && dark -> surface.copy(alpha = .22f + .38f * fill)
-        soft || backdrop != null -> surface.copy(alpha = .35f + .40f * fill)
+        // White, whatever the cover: over a light cover a pane in its own colour could not be told from what is behind it.
+        soft || backdrop != null -> Color.White.copy(alpha = .46f + .34f * fill)
         dark -> surface.copy(alpha = .70f + .25f * fill)
         else -> surface.copy(alpha = .75f + .20f * fill)
     }

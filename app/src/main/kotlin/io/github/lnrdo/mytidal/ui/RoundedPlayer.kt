@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -185,7 +186,7 @@ private fun RoundedPlayerBody(
                     val parts = PlayerParts(state, vm, track, accent, scale, side, lyrics, { lyrics = it }, onQueue, { djSheet = true }, onCredits, { path = true }, busy,
                         title = { TitleRow(track, saved, { vm.favorite(track) }, { menu = true }, onAlbum, onArtist) },
                         now = { NowLine(state, { lyrics = true }, { djSheet = true }, onQueue) },
-                        seek = { Column { RoundSeek(vm, track.id, state.playback.duration, state.playback.quality, cues, accent, state.settings.spatialMode != "off") { path = true } } },
+                        seek = { Column { RoundSeek(vm, track.id, state.playback.duration, state.playback.quality, cues, state.settings.spatialMode != "off") { path = true } } },
                         transport = { Transport(state, vm) },
                         tools = { Tools(state, lyrics, { lyrics = !lyrics }, { djSheet = true }, onQueue) { path = true } })
                     CompositionLocalProvider(LocalBackdrop provides null, LocalSoftBehind provides true, LocalPlayerScale provides scale) {
@@ -233,7 +234,7 @@ private fun RoundedPlayerBody(
                 CompositionLocalProvider(LocalBackdrop provides null, LocalSoftBehind provides true, LocalPlayerScale provides scale) {
                     val title: @Composable () -> Unit = { TitleRow(track, saved, { vm.favorite(track) }, { menu = true }, onAlbum, onArtist) }
                     val now: @Composable () -> Unit = { NowLine(state, { lyrics = true }, { djSheet = true }, onQueue) }
-                    val seek: @Composable () -> Unit = { RoundSeek(vm, track.id, state.playback.duration, state.playback.quality, cues, accent, state.settings.spatialMode != "off") { path = true } }
+                    val seek: @Composable () -> Unit = { RoundSeek(vm, track.id, state.playback.duration, state.playback.quality, cues, state.settings.spatialMode != "off") { path = true } }
                     val transport: @Composable () -> Unit = { Transport(state, vm) }
                     val tools: @Composable () -> Unit = { Tools(state, lyrics, { lyrics = !lyrics }, { djSheet = true }, onQueue) { path = true } }
                     if (landscape) Row(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = side, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(side),
@@ -253,7 +254,7 @@ private fun RoundedPlayerBody(
                             TrackArtwork(track, null, Modifier.size(56.dp * scale).clip(MaterialTheme.shapes.small).clickable { lyrics = false })
                             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                                 TitleText(track, 19.sp * scale, onAlbum)
-                                Text(track.artist, fontFamily = AppFonts.body, fontSize = 15.sp * scale, color = Ink.copy(alpha = .55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.artist, fontFamily = AppFonts.body, fontSize = 15.sp * scale, color = Ink.copy(alpha = .66f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             GlassCircle(if (saved) OpenTuneIcons.Favorite else OpenTuneIcons.FavoriteBorder, stringResource(if (saved) R.string.track_unsave else R.string.track_save), 44.dp * scale) { vm.favorite(track) }
                             Spacer(Modifier.width(10.dp))
@@ -360,7 +361,11 @@ internal fun Cover(state: AppState, vm: MainViewModel, track: Track, accent: Col
         AnimatedContent(track.artwork, Modifier.fillMaxSize(), transitionSpec = {
             (fadeIn(tween(420)) + androidx.compose.animation.scaleIn(tween(420), initialScale = 1.04f)) togetherWith fadeOut(tween(300))
         }, label = "rounded-cover") { art ->
-            AsyncImage(ImageRequest.Builder(context).data(art).crossfade(false).build(), stringResource(R.string.player_artwork, track.album),
+            // Under the picture, for a song that has none, or until it is there.
+            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Active.copy(alpha = .30f), Active.copy(alpha = .10f)))), contentAlignment = Alignment.Center) {
+                Icon(OpenTuneIcons.MusicNote, null, Modifier.fillMaxSize(if (small) .42f else .26f), tint = Ink.copy(alpha = .35f))
+            }
+            if (art != null) AsyncImage(ImageRequest.Builder(context).data(art).crossfade(false).build(), stringResource(R.string.player_artwork, track.album),
                 Modifier.fillMaxSize().graphicsLayer {
                     translationX = shift.value * .35f
                     rotationZ = shift.value / 220f
@@ -384,9 +389,10 @@ private fun HeartBurstRound(trigger: Int) {
     if (visible || scale > .45f) Icon(OpenTuneIcons.Favorite, stringResource(R.string.gesture_double_tap_liked), Modifier.size(96.dp).graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (visible) 1f else 0f }, tint = Ink)
 }
 
+/** The bar at the top that says that the player can be pulled down. */
 @Composable
-private fun Handle(modifier: Modifier) {
-    Box(modifier.width(40.dp).height(5.dp).clip(CircleShape).background(Ink.copy(alpha = .6f)))
+internal fun Handle(modifier: Modifier) {
+    Box(modifier.width(40.dp).height(5.dp).clip(CircleShape).background(Ink.copy(alpha = .45f)))
 }
 
 /** The source in plain words over the foot of the cover: codec, bits, rate, bit rate and channels. A tap opens the signal path. */
@@ -402,17 +408,23 @@ private fun QualityLine(quality: String, modifier: Modifier, spatial: Boolean = 
 }
 
 
+/** The title. One that is too long runs by once when its song begins, and fades out at the end of its room. */
 @Composable
 private fun TitleText(track: Track, size: androidx.compose.ui.unit.TextUnit, onAlbum: (Track) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (track.explicit) {
-            Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).background(Ink.copy(alpha = .6f)), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.rounded_explicit), fontFamily = AppFonts.body, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Base)
-            }
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(track.title, Modifier.testTag("player-title").then(if (track.albumId.isNotBlank()) Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.track_go_album)) { onAlbum(track) } else Modifier),
+    val still = LocalStill.current
+    Row(Modifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(track.title, Modifier.weight(1f, fill = false).testTag("player-title").then(if (track.albumId.isNotBlank()) Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.track_go_album)) { onAlbum(track) } else Modifier)
+            .then(if (still) Modifier else Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+                drawContent()
+                // Only a title that fills its room reaches the fade.
+                val room = 18.dp.toPx()
+                if (this.size.width > 4 * room) drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), this.size.width - room, this.size.width), blendMode = BlendMode.DstIn)
+            }.basicMarquee(iterations = 1, initialDelayMillis = 2_500).padding(end = 18.dp)),
             fontFamily = AppFonts.body, fontSize = size, fontWeight = FontWeight.Bold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (track.explicit) Box(Modifier.size(17.dp).clip(RoundedCornerShape(4.dp)).background(Ink.copy(alpha = .22f)), contentAlignment = Alignment.Center) {
+            Text(stringResource(R.string.rounded_explicit), fontFamily = AppFonts.body, fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = Ink.copy(alpha = .8f),
+                style = androidx.compose.ui.text.TextStyle(lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.None)))
+        }
     }
 }
 
@@ -427,7 +439,7 @@ private fun TitleRow(track: Track, saved: Boolean, onSave: () -> Unit, onMore: (
             Column {
                 TitleText(shown, 22.sp * LocalPlayerScale.current, onAlbum)
                 Text(shown.artist, Modifier.testTag("player-artist").then(if (shown.artistId.isNotBlank()) Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.track_go_artist)) { onArtist(shown) } else Modifier),
-                    fontFamily = AppFonts.body, fontSize = 17.sp * LocalPlayerScale.current, color = Ink.copy(alpha = .5f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    fontFamily = AppFonts.body, fontSize = 16.sp * LocalPlayerScale.current, color = Ink.copy(alpha = .66f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         val pop by animateFloatAsState(if (saved) 1f else .92f, spring(.45f, 600f), label = "rounded-save")
@@ -444,7 +456,7 @@ internal fun GlassCircle(icon: ImageVector, description: String, size: Dp, onCli
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     val squeeze by animateFloatAsState(if (pressed) .9f else 1f, spring(dampingRatio = .5f, stiffness = 700f), label = "glass-press")
-    Box(Modifier.size(size).graphicsLayer { scaleX = squeeze; scaleY = squeeze }.blurPane(CircleShape, fill = .35f)
+    Box(Modifier.size(size).graphicsLayer { scaleX = squeeze; scaleY = squeeze }.clip(CircleShape).background(Ink.copy(alpha = .1f))
         .clickable(press, androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick).semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
         Icon(icon, null, Modifier.size(size * .44f), tint = Ink)
     }
@@ -482,12 +494,12 @@ private fun NowLine(state: AppState, onLyrics: () -> Unit, onDj: () -> Unit, onQ
     Row(Modifier.fillMaxWidth().height(24.dp).clickable(enabled = kind != 0, role = Role.Button) { when (kind) { 1 -> onLyrics(); 2 -> onDj(); 3 -> onQueue() } },
         verticalAlignment = Alignment.CenterVertically) {
         if (kind == 2) {
-            Icon(OpenTuneIcons.Djai, null, Modifier.size(16.dp), tint = DjaiGold)
+            Icon(OpenTuneIcons.Djai, null, Modifier.size(16.dp), tint = goldInk())
             Spacer(Modifier.width(8.dp))
         }
         AnimatedContent(text, Modifier.weight(1f, fill = false), transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) }, label = "rounded-now-line") { shown ->
             Text(shown, fontFamily = AppFonts.body, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (kind == 2) Color(0xFFE9D7A6) else Ink.copy(alpha = .78f))
+                color = if (kind == 2) goldInk() else Ink.copy(alpha = .78f))
         }
         if (kind != 0) {
             Spacer(Modifier.width(8.dp))
@@ -496,11 +508,11 @@ private fun NowLine(state: AppState, onLyrics: () -> Unit, onDj: () -> Unit, onQ
     }
 }
 
-/** A thick, round seek line with the phases of the song above it, the time on both sides and the quality in the middle. */
+/** A thick, round seek line that shows the parts of the song, the time on both sides and the quality in the middle. */
 @OptIn(ExperimentalMaterial3Api::class)
 @UnstableApi
 @Composable
-private fun RoundSeek(vm: MainViewModel, trackId: String, duration: Long, quality: String, cues: List<Cue>, accent: Color, spatial: Boolean = false, onQuality: () -> Unit) {
+private fun RoundSeek(vm: MainViewModel, trackId: String, duration: Long, quality: String, cues: List<Cue>, spatial: Boolean = false, onQuality: () -> Unit) {
     val position by LocalPlaybackPosition.current.collectAsStateWithLifecycle()
     val buffered by LocalBufferedPosition.current.collectAsStateWithLifecycle()
     var seeking by remember(trackId) { mutableStateOf<Float?>(null) }
@@ -512,21 +524,14 @@ private fun RoundSeek(vm: MainViewModel, trackId: String, duration: Long, qualit
         Slider(value, { seeking = it }, Modifier.fillMaxWidth().height(28.dp), enabled = duration > 0, valueRange = 0f..max,
             onValueChangeFinished = { seeking?.let { vm.seek(it.toLong()) }; seeking = null },
             // The line swells a little under the finger, with a spring; the fill is drawn, so it moves without layout.
-            thumb = { Box(Modifier.size(16.dp).graphicsLayer { val s = grow.value; scaleX = .72f + .28f * s; scaleY = .72f + .28f * s }.clip(CircleShape).background(Ink)) },
+            thumb = { Box(Modifier.size(16.dp).graphicsLayer { val s = grow.value; scaleX = .78f + .22f * s; scaleY = .78f + .22f * s }.clip(CircleShape).background(Active)) },
             track = { slider ->
                 val fraction = ((slider.value - slider.valueRange.start) / (slider.valueRange.endInclusive - slider.valueRange.start)).coerceIn(0f, 1f)
-                val ink = Ink
-                Box(Modifier.fillMaxWidth().height(8.dp).graphicsLayer { scaleY = .75f + .25f * grow.value }.clip(CircleShape).blurPane(CircleShape, fill = .2f)
-                    .drawBehind {
-                        // What is loaded, fainter, under what is played.
-                        drawRect(ink.copy(alpha = .30f), size = androidx.compose.ui.geometry.Size(size.width * (buffered / max).coerceIn(0f, 1f), size.height))
-                        drawRect(ink.copy(alpha = .92f), size = androidx.compose.ui.geometry.Size(size.width * fraction, size.height))
-                    })
-            }, colors = SliderDefaults.colors(thumbColor = Ink))
-        if (cues.isNotEmpty() && duration > 0) PhaseRibbon(cues, duration, position, accent, Modifier.matchParentSize())
+                SongTrack(cues, duration, fraction, (buffered / max).coerceIn(0f, 1f), Ink, Active, round = true, Modifier.fillMaxWidth().height(14.dp)) { grow.value }
+            }, colors = SliderDefaults.colors(thumbColor = Active))
     }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(formatDuration(seeking?.toLong() ?: position), Modifier.weight(1f), fontFamily = AppFonts.body, fontSize = 12.sp, color = Ink.copy(alpha = .6f))
+        Text(formatDuration(seeking?.toLong() ?: position), Modifier.weight(1f), fontFamily = AppFonts.body, fontSize = 12.sp, color = Ink.copy(alpha = .7f))
         val tier = qualityTier(quality)
         val label = when (tier) {
             QualityTier.MAX -> stringResource(R.string.rounded_hires)
@@ -534,13 +539,13 @@ private fun RoundSeek(vm: MainViewModel, trackId: String, duration: Long, qualit
             else -> SourceReadout.from(quality).codec.ifBlank { null }
         }
         if (label != null) Row(Modifier.clickable(role = Role.Button, onClick = onQuality).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (tier == QualityTier.MAX || tier == QualityTier.HIFI) { Icon(OpenTuneIcons.GraphicEq, null, Modifier.size(14.dp), tint = Ink.copy(alpha = .6f)); Spacer(Modifier.width(5.dp)) }
-            Text(label, fontFamily = AppFonts.body, fontSize = 12.sp, color = Ink.copy(alpha = .6f))
+            if (tier == QualityTier.MAX || tier == QualityTier.HIFI) { Icon(OpenTuneIcons.GraphicEq, null, Modifier.size(14.dp), tint = Ink.copy(alpha = .7f)); Spacer(Modifier.width(5.dp)) }
+            Text(label, fontFamily = AppFonts.body, fontSize = 12.sp, color = Ink.copy(alpha = .7f))
             // Spatial audio joins the quality in one pill: a small divider and the icon.
-            if (spatial) { Spacer(Modifier.width(7.dp)); Box(Modifier.width(1.dp).height(10.dp).background(Ink.copy(alpha = .35f))); Spacer(Modifier.width(7.dp)); Icon(OpenTuneIcons.Spatial, stringResource(R.string.spatial_title), Modifier.size(14.dp), tint = Ink.copy(alpha = .6f)) }
+            if (spatial) { Spacer(Modifier.width(7.dp)); Box(Modifier.width(1.dp).height(10.dp).background(Ink.copy(alpha = .35f))); Spacer(Modifier.width(7.dp)); Icon(OpenTuneIcons.Spatial, stringResource(R.string.spatial_title), Modifier.size(14.dp), tint = Ink.copy(alpha = .7f)) }
         }
         val left = ((duration - (seeking?.toLong() ?: position)).coerceAtLeast(0))
-        Text("-" + formatDuration(left), Modifier.weight(1f), fontFamily = AppFonts.body, fontSize = 12.sp, color = Ink.copy(alpha = .6f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        Text("-" + formatDuration(left), Modifier.weight(1f), fontFamily = AppFonts.body, fontSize = 12.sp, color = Ink.copy(alpha = .7f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
 }
 
@@ -553,18 +558,18 @@ private fun Transport(state: AppState, vm: MainViewModel) {
         SmallToggle(OpenTuneIcons.Shuffle, stringResource(R.string.player_shuffle), playback.shuffle) { vm.toggleShuffle() }
         val k = LocalPlayerScale.current
         PlainButton(OpenTuneIcons.FastRewind, stringResource(R.string.player_previous), 36.dp * k) { vm.previous() }
-        // The play button is an orb of glass that gives under the finger; play and pause turn into each other.
+        // The play button is the one full shape of the player, in the colour of the cover, and gives under the finger; play and pause turn into each other.
         val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         val pressed by press.collectIsPressedAsState()
         val squeeze by animateFloatAsState(if (pressed) .9f else 1f, spring(dampingRatio = .45f, stiffness = 650f), label = "play-press")
-        Box(Modifier.size(68.dp * k).graphicsLayer { scaleX = squeeze; scaleY = squeeze }.blurPane(CircleShape, fill = .45f)
+        Box(Modifier.size(68.dp * k).graphicsLayer { scaleX = squeeze; scaleY = squeeze }.clip(CircleShape).background(Active)
             .clickable(press, androidx.compose.material3.ripple(), role = Role.Button) { vm.togglePlay() }, contentAlignment = Alignment.Center) {
-            if (playback.buffering) CircularProgressIndicator(Modifier.size(34.dp), color = Ink, strokeWidth = 2.dp)
+            if (playback.buffering) CircularProgressIndicator(Modifier.size(34.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
             else AnimatedContent(playback.playing, transitionSpec = {
                 (fadeIn(tween(160)) + androidx.compose.animation.scaleIn(spring(dampingRatio = .55f, stiffness = 600f), initialScale = .6f)) togetherWith
                     (fadeOut(tween(120)) + androidx.compose.animation.scaleOut(tween(120), targetScale = .6f))
             }, label = "play-pause") { playing ->
-                Icon(if (playing) OpenTuneIcons.PauseSolid else OpenTuneIcons.PlaySolid, stringResource(if (playing) R.string.player_pause else R.string.player_play), Modifier.size(32.dp * k), tint = Ink)
+                Icon(if (playing) OpenTuneIcons.PauseSolid else OpenTuneIcons.PlaySolid, stringResource(if (playing) R.string.player_pause else R.string.player_play), Modifier.size(32.dp * k), tint = MaterialTheme.colorScheme.onPrimary)
             }
         }
         PlainButton(OpenTuneIcons.FastForward, stringResource(R.string.player_next), 36.dp * k, enabled = playback.nextIndex >= 0) { vm.next() }
@@ -584,7 +589,7 @@ private fun PlainButton(icon: ImageVector, description: String, size: Dp, enable
 @Composable
 private fun SmallToggle(icon: ImageVector, description: String, on: Boolean, onClick: () -> Unit) {
     Box(Modifier.size(38.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
-        Icon(icon, null, Modifier.size(18.dp), tint = if (on) Active else Ink.copy(alpha = .4f))
+        Icon(icon, null, Modifier.size(18.dp), tint = if (on) Active else Ink.copy(alpha = .55f))
     }
 }
 
@@ -612,7 +617,7 @@ private fun Tools(state: AppState, lyrics: Boolean, onLyrics: () -> Unit, onDj: 
 private fun ToolButton(icon: ImageVector, description: String, on: Boolean, onClick: () -> Unit, tint: Color? = null, content: (@Composable () -> Unit)? = null) {
     val glow by animateFloatAsState(if (on && tint == null) 1f else 0f, tween(220), label = "tool-on")
     val k = LocalPlayerScale.current
-    Box(Modifier.size(44.dp * k).then(if (on && tint == null) Modifier.blurPane(MaterialTheme.shapes.medium, fill = .3f) else Modifier.clip(MaterialTheme.shapes.medium))
+    Box(Modifier.size(44.dp * k).clip(MaterialTheme.shapes.medium).then(if (on && tint == null) Modifier.background(Active.copy(alpha = .16f)) else Modifier)
         .graphicsLayer { val s = .94f + .06f * glow; scaleX = s; scaleY = s }
         .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
         if (content != null) content() else Icon(icon, null, Modifier.size(22.dp * k), tint = tint ?: if (on) Active else Ink.copy(alpha = .75f))

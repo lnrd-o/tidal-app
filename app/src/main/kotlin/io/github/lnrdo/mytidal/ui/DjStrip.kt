@@ -12,6 +12,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -36,7 +38,7 @@ fun DjStrip(modifier: Modifier = Modifier) {
     if (ui.phase == DjPhase.OFF) return
     // The colour tells how good the mix is: white when it is not a really good one, cyan when it is good, gold when it is almost perfect.
     val tint by animateColorAsState(matchColor(ui.match ?: ui.changedMatch, MaterialTheme.colorScheme.onSurface), tween(300), label = "djai-tint")
-    Column(modifier.fillMaxWidth().background(tint.copy(alpha = .08f)).border(1.dp, tint.copy(alpha = .45f), MaterialTheme.shapes.medium).padding(12.dp).testTag("djai-strip")) {
+    Column(modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(tint.copy(alpha = .08f)).border(1.dp, tint.copy(alpha = .45f), MaterialTheme.shapes.medium).padding(12.dp).testTag("djai-strip")) {
         DjHeader(ui, tint)
         if (ui.phase != DjPhase.WAITING) {
             Spacer(Modifier.height(10.dp))
@@ -49,10 +51,11 @@ fun DjStrip(modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun DjHeader(ui: DjUi, tint: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.djai_name), Modifier.background(tint).padding(horizontal = 6.dp, vertical = 2.dp),
+        Text(stringResource(R.string.djai_name), Modifier.clip(MaterialTheme.shapes.extraSmall).background(tint).padding(horizontal = 6.dp, vertical = 2.dp),
             fontFamily = AppFonts.body, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = MaterialTheme.colorScheme.surface)
         Spacer(Modifier.width(10.dp))
         Text(when (ui.phase) {
@@ -63,12 +66,12 @@ private fun DjHeader(ui: DjUi, tint: Color) {
             DjPhase.MIXING -> stringResource(R.string.djai_mixing)
             DjPhase.OFF -> ""
         }, Modifier.weight(1f), fontFamily = AppFonts.body, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        ui.kind?.let { Text(stringResource(if (it == MixKind.BEAT) R.string.djai_beat else R.string.djai_soft), fontFamily = AppFonts.body, fontSize = 11.sp, color = tint.copy(alpha = .6f)) }
+        ui.kind?.let { Text(stringResource(if (it == MixKind.BEAT) R.string.djai_beat else R.string.djai_soft), fontFamily = AppFonts.body, fontSize = 11.sp, color = tint.copy(alpha = .8f)) }
     }
     val tempo = listOfNotNull(ui.bpmOut?.let { stringResource(R.string.djai_bpm, "%.1f".format(it)) }, ui.bpmIn?.let { stringResource(R.string.djai_bpm, "%.1f".format(it)) })
     val keys = listOfNotNull(ui.keyOut, ui.keyIn)
     val energy = listOfNotNull(ui.energyOut, ui.energyIn).map { "%.0f".format(it) }
-    if (tempo.isNotEmpty() || keys.isNotEmpty() || energy.isNotEmpty()) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (tempo.isNotEmpty() || keys.isNotEmpty() || energy.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (tempo.isNotEmpty()) {
             // Each tempo blinks at its own beats per minute, so that two songs that do not agree can be seen to disagree.
             val bpms = listOfNotNull(ui.bpmOut, ui.bpmIn)
@@ -83,38 +86,35 @@ private fun DjHeader(ui: DjUi, tint: Color) {
                 }
             }
         }
-        if (tempo.isNotEmpty() && keys.isNotEmpty()) Spacer(Modifier.width(14.dp))
         if (keys.isNotEmpty()) Text(keys.joinToString("  →  ") { keyWithNote(it) }, fontFamily = AppFonts.mono, fontSize = 11.sp, color = tint.copy(alpha = .8f))
         if (ui.keyOut != null && ui.keyIn != null) {
-            Spacer(Modifier.width(10.dp))
             Text(stringResource(if (ui.keyScore >= .8) R.string.djai_keys_match else if (ui.keyScore >= .5) R.string.djai_keys_near else R.string.djai_keys_clash),
-                fontFamily = AppFonts.body, fontSize = 11.sp, color = tint.copy(alpha = .55f))
+                fontFamily = AppFonts.body, fontSize = 11.sp, color = tint.copy(alpha = .8f))
         }
         if (energy.isNotEmpty()) {
-            Spacer(Modifier.width(14.dp))
             Text(stringResource(R.string.djai_energy, energy.joinToString(" → ")), fontFamily = AppFonts.mono, fontSize = 11.sp, color = tint.copy(alpha = .8f))
         }
         if (ui.kind == MixKind.BEAT && abs(ui.speed - 1.0) > .0005) {
-            Spacer(Modifier.weight(1f))
-            Text(stringResource(R.string.djai_speed, "%+.1f".format((ui.speed - 1.0) * 100)), fontFamily = AppFonts.mono, fontSize = 11.sp, color = tint.copy(alpha = .55f))
+            Text(stringResource(R.string.djai_speed, "%+.1f".format((ui.speed - 1.0) * 100)), fontFamily = AppFonts.mono, fontSize = 11.sp, color = tint.copy(alpha = .8f))
         }
     }
     ui.changed?.let { title ->
         Text(stringResource(R.string.djai_changed, title, "%.0f".format((ui.changedMatch ?: 0.0) * 100)), Modifier.padding(top = 6.dp), fontFamily = AppFonts.body, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = tint, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
     if (ui.effects.isNotEmpty()) Text(stringResource(R.string.djai_effects, ui.effects), Modifier.padding(top = 4.dp), fontFamily = AppFonts.body, fontSize = 11.sp, letterSpacing = 1.2.sp, color = tint.copy(alpha = .8f))
-    ui.match?.let { match ->
-        Text(stringResource(R.string.djai_match, "%.0f".format(match * 100)), Modifier.padding(top = 4.dp), fontFamily = AppFonts.body, fontSize = 11.sp, color = tint.copy(alpha = .55f))
+    // The window under this says what the match is made of once the mix is planned.
+    if (ui.steps.isEmpty()) ui.match?.let { match ->
+        Text(stringResource(R.string.djai_match, "%.0f".format(match * 100)), Modifier.padding(top = 4.dp), fontFamily = AppFonts.body, fontSize = 11.sp, color = tint.copy(alpha = .8f))
     }
 }
 
-private val Gold = Color(0xFFE3B341)
-private val Cyan = Color(0xFF22D3EE)
-
-/** White below 70 percent, cyan from 70 percent, gold from 90 percent. Without a match yet it is white. */
-fun matchColor(match: Double?, ink: Color = Color.White): Color = when {
-    match == null -> ink
-    match >= MixPlanner.PERFECT_MATCH -> Gold
-    match >= MixPlanner.MIN_MATCH -> Cyan
-    else -> ink
+/** Plain below 70 percent, cyan from 70 percent, gold from 90 percent. Without a match yet it is plain. Over light ground, where [ink] is dark, the colours are deep ones. */
+fun matchColor(match: Double?, ink: Color = Color.White): Color {
+    val dark = ink.luminance() > .5f
+    return when {
+        match == null -> ink
+        match >= MixPlanner.PERFECT_MATCH -> if (dark) Color(0xFFE3B341) else Color(0xFF7A5810)
+        match >= MixPlanner.MIN_MATCH -> if (dark) Color(0xFF22D3EE) else Color(0xFF0B6B80)
+        else -> ink
+    }
 }

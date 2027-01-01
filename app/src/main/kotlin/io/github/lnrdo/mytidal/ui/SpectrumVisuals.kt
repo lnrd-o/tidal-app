@@ -111,7 +111,7 @@ private fun DrawScope.bars(d: VisualData, color: Color, grounded: Boolean) {
         val h = (d.shown[i] * room).coerceAtLeast(2f)
         drawRoundRect(shade, Offset(x, base - h), Size(bar, h), CornerRadius(bar / 2))
         // The reflection under the line, where there is room under it.
-        if (!grounded) drawRoundRect(Brush.verticalGradient(listOf(color.copy(alpha = .22f), Color.Transparent), base, base + h * .5f), Offset(x, base), Size(bar, h * .5f), CornerRadius(bar / 2))
+        if (!grounded) drawRoundRect(Brush.verticalGradient(listOf(color.copy(alpha = .22f), color.copy(alpha = 0f)), base, base + h * .5f), Offset(x, base), Size(bar, h * .5f), CornerRadius(bar / 2))
         val peak = d.peaks[i] * room
         drawRoundRect(color.copy(alpha = .7f), Offset(x, base - peak - bar), Size(bar, bar * .8f), CornerRadius(bar / 2))
     }
@@ -130,7 +130,7 @@ private fun DrawScope.singleWave(d: VisualData, color: Color, grounded: Boolean)
     val n = d.columns; val base = if (grounded) size.height - 2.dp.toPx() else size.height * .8f
     val line = smoothPath(d.paths[0], n, { it * size.width / (n - 1) }, { base - d.shown[it] * base * .95f })
     val fill = d.paths[1].apply { reset(); addPath(line); lineTo(size.width, base); lineTo(0f, base); close() }
-    drawPath(fill, Brush.verticalGradient(listOf(color.copy(alpha = .45f), Color.Transparent), 0f, base))
+    drawPath(fill, Brush.verticalGradient(listOf(color.copy(alpha = .45f), color.copy(alpha = 0f)), 0f, base))
     drawPath(line, color.copy(alpha = .25f), style = Stroke(10.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     drawPath(line, color, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
@@ -153,13 +153,18 @@ private fun DrawScope.flower(d: VisualData, color: Color) {
     for (layer in 0 until 2) {
         val path = d.paths[layer]
         path.reset()
-        val steps = 96
+        val steps = 180
         var lastX = 0f; var lastY = 0f
         for (s in 0..steps) {
             val a = 2f * PI.toFloat() * s / steps
-            val e = d.shown[(abs(s - steps / 2) * (d.columns - 1)) / (steps / 2)]
+            // The spectrum goes round four times, back and forth, so that the flower is even.
+            val at = abs(s * 4f / steps % 2f - 1f) * (d.columns - 1)
+            // A wide average over the columns: the petals swell and have no thorns.
+            var sum = 0f; var weight = 0f
+            for (k in -3..4) { val i = at.toInt() + k; val w = 1f - abs(i - at) / 4f; if (w > 0f) { sum += d.shown[if (i < 0) -i else if (i >= d.columns) 2 * (d.columns - 1) - i else i] * w; weight += w } }
+            val e = sum / weight
             val petal = .72f + .28f * abs(cos(a * (6f + layer * 2f)))
-            val r = side * (.3f + e * .7f) * petal * (1f - layer * .35f) * (1f + d.bass * .12f)
+            val r = side * (.42f + e * .9f).coerceAtMost(1f) * petal * (1f - layer * .35f) * (1f + d.bass * .12f)
             val ang = a + d.time * (.25f - layer * .5f)
             val x = c.x + cos(ang) * r; val y = c.y + sin(ang) * r
             // Curves between the middles of the points: the petals have no corners.

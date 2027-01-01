@@ -12,6 +12,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -28,6 +29,10 @@ import kotlin.math.sin
 
 /** The gold of D'JAI, for the spark when a mix is near and for the mix while it runs. */
 val DjaiGold = Color(0xFFD6B56A)
+
+/** The gold of D'JAI for text and small marks: deep enough to be read on a light screen. */
+@Composable
+fun goldInk(): Color = if (androidx.compose.material3.MaterialTheme.colorScheme.onSurface.luminance() > .5f) Color(0xFFE9D7A6) else Color(0xFF7A5810)
 
 /**
  * The D'JAI mark, alive. It is the icon (two records that overlap, the overlap filled, a spark above) and it shows what D'JAI does:

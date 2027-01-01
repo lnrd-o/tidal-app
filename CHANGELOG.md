@@ -4,6 +4,26 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.6.0] - 2027-01-01
+
+### Added
+
+- D'JAI sets the cues of every song by itself, as a DJ does when preparing a set: intro, before the drop, voice, first chorus, break, last chorus, mix out and outro, each on a bar. They follow a better reading of the song, and your own cues always stay and always lead.
+- For each pair of songs D'JAI picks where the one is left and where the other is entered so that they fit: a quiet outro under an intro, or the end of the last chorus into the next drop or chorus. It weighs energy, the length of the outro and of the intro, tempo, genre and where each song is sung.
+- The D'JAI window says which exit and which entry were chosen, and the cue that the coming mix leaves from is marked.
+
+### Changed
+
+- All six designs were drawn and gone over one by one, in light and dark, upright and on their side: one track for the parts of the song and the progress, a clearer play button, panes that can be read on light covers, long titles that move, and a picture for songs without a cover.
+- Immersive keeps the lyrics above the controls while these are shown.
+- The lyric styles are cleaner: Mist has a real fog, Echo leaves softer copies, Poster shows the words to come faintly, and letters are no longer cut at their edges.
+- The spectrums have softer edges, and Flower is even all around.
+
+### Fixed
+
+- The line that is sung rests in the upper third of the lyrics, as it was meant to, so that the lines to come can be read. It stood too low in every design.
+- A cue of yours that leaves a song more than 75 seconds before its end was not used, as the next song was started too late.
+
 ## [1.5.0] - 2027-01-01
 
 ### Added

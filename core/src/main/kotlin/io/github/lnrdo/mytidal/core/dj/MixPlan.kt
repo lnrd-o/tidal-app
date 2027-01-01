@@ -44,6 +44,8 @@ data class MixPlan(
     /** The way of mixing, and its steps. Without steps the mix is the plain one. See [MixScript]. */
     val recipe: Recipe = if (kind == MixKind.BEAT) Recipe.BASS_SWAP else Recipe.BLEND,
     val steps: List<MixStep> = emptyList(),
+    /** Where the one song is left and the other is entered, when D'JAI chose it. */
+    val exit: Spot? = null, val entry: Spot? = null,
 ) {
     val beats: Int get() = blendBeats + tailBeats
 }
@@ -151,6 +153,9 @@ class TrackSummary(
 
     /** The same song with another beat grid, for a mix at half or double time. */
     fun withBeat(grid: BeatAnalysis?) = TrackSummary(grid, camelot, energy, origin, cues, swing, genre, genreSure)
+
+    /** The same song with other cues. */
+    fun withCues(cues: List<CueMark>) = TrackSummary(beat, camelot, energy, origin, cues, swing, genre, genreSure)
 
     /** The same song with its family of style. */
     fun withGenre(genre: MusicGenre?, sure: Double = 1.0) = TrackSummary(beat, camelot, energy, origin, cues, swing, genre, sure)

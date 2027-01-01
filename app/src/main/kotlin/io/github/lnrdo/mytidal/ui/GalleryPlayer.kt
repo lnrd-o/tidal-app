@@ -222,7 +222,7 @@ fun NowPlayingScreen(
             withFrameNanos { }
             WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false }
         }
-        Box(Modifier.fillMaxSize().appEffect().background(Color(0xFF0A0A0A)).pointerInput(Unit) {
+        Box(Modifier.fillMaxSize().appEffect().background(Color(0xFF0A0A0A)).testTag("player-square").pointerInput(Unit) {
             // A swipe up opens the queue and a swipe down closes the player. Each counts once, when the finger lifts.
             var total = 0f
             detectVerticalDragGestures(onDragStart = { total = 0f }, onDragEnd = {
@@ -290,7 +290,7 @@ fun NowPlayingScreen(
                 val panelContent: @Composable (Modifier) -> Unit = { panelModifier ->
                         AnimatedVisibility(chrome, panelModifier,
                         enter = fadeIn(tween(160)) + slideInVertically(spring(dampingRatio = .85f, stiffness = 420f)) { it / 3 }, exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 3 }) {
-                        Column(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = .9f, stiffness = 500f)).padding(horizontal = 24.dp).padding(bottom = 12.dp + air)) {
+                        Column(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = .9f, stiffness = 500f)).padding(horizontal = 24.dp).padding(top = 10.dp, bottom = 12.dp + air)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     AnimatedContent(track, contentKey = { it.id }, transitionSpec = { (slideInVertically(tween(220)) { it / 3 } + fadeIn(tween(200))) togetherWith (slideOutVertically(tween(160)) { -it / 3 } + fadeOut(tween(120))) }, label = "title") { shown ->
@@ -355,15 +355,14 @@ fun NowPlayingScreen(
                     panelContent(Modifier.fillMaxWidth())
                 }
 
-                // Top: the quality badge, which opens the signal path, with the share and menu actions.
+                // Top: the quality badge, which opens the signal path, with the spectrum and menu actions.
                 AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), enter = fadeIn(tween(140)) + slideInVertically(tween(180)) { -it / 2 }, exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { -it / 2 }) {
                     Row(Modifier.then(if (edge) Modifier.statusBarsPadding() else Modifier).fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        // Both sides are 144 dp wide, so the badge sits in the exact middle.
-                        Box(Modifier.width(144.dp)) { IconButton(onClick = onClose) { Icon(OpenTuneIcons.KeyboardArrowDown, stringResource(R.string.player_close), Modifier.size(26.dp), tint = Color.White) } }
+                        // Both sides are 104 dp wide, so the badge sits in the exact middle.
+                        Box(Modifier.width(104.dp)) { IconButton(onClick = onClose) { Icon(OpenTuneIcons.KeyboardArrowDown, stringResource(R.string.player_close), Modifier.size(26.dp), tint = Color.White) } }
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { QualityBadge(state.playback.quality, Modifier.wrapContentWidth(unbounded = true), spatial = state.settings.spatialMode != "off", onClick = { path = true; poke() }) }
-                        Row(Modifier.width(144.dp), horizontalArrangement = Arrangement.End) {
+                        Row(Modifier.width(104.dp), horizontalArrangement = Arrangement.End) {
                             IconButton(onClick = { spectrum = true }) { Icon(OpenTuneIcons.GraphicEq, stringResource(R.string.path_fullscreen), Modifier.size(21.dp), tint = Color.White) }
-                            IconButton(onClick = { storyShare = true }) { Icon(OpenTuneIcons.Share, stringResource(R.string.share_title), Modifier.size(21.dp), tint = Color.White) }
                             IconButton(onClick = { onMenu(track) }) { Icon(OpenTuneIcons.MoreVert, stringResource(R.string.player_track_options), Modifier.size(21.dp), tint = Color.White) }
                         }
                     }
@@ -482,20 +481,13 @@ private fun UpNext(state: AppState, vm: MainViewModel, onQueue: () -> Unit) {
 private fun SeekLine(vm: MainViewModel, trackId: String, duration: Long, accent: Color = Color.White, cues: List<Cue> = emptyList(), onTouch: () -> Unit) {
     val position by LocalPlaybackPosition.current.collectAsStateWithLifecycle()
     var seeking by remember(trackId) { mutableStateOf<Float?>(null) }
-    val colors = SliderDefaults.colors(activeTrackColor = accent, inactiveTrackColor = Color.Transparent, thumbColor = accent)
     val buffered by LocalBufferedPosition.current.collectAsStateWithLifecycle()
-    Box(Modifier.fillMaxWidth().height(32.dp)) {
-        // The track under the slider: the whole song faint, and what is already loaded brighter, so that it shows how far a seek can go without waiting.
-        Box(Modifier.align(Alignment.CenterStart).fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = .18f)))
-        Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(if (duration > 0) (buffered.toFloat() / duration).coerceIn(0f, 1f) else 0f).height(2.dp).background(Color.White.copy(alpha = .42f)))
-        Slider(seeking ?: position.toFloat().coerceIn(0f, duration.coerceAtLeast(1).toFloat()), { seeking = it; onTouch() }, Modifier.fillMaxWidth().height(32.dp),
-            enabled = duration > 0, valueRange = 0f..duration.coerceAtLeast(1).toFloat(), onValueChangeFinished = { seeking?.let { vm.seek(it.toLong()) }; seeking = null },
-            thumb = { Box(Modifier.size(10.dp, 14.dp).background(accent)) },
-            track = { SliderDefaults.Track(it, Modifier.height(2.dp), colors = colors, thumbTrackGapSize = 0.dp, drawStopIndicator = null, trackInsideCornerSize = 0.dp) }, colors = colors)
-        // The phases of the song above the line: the energetic parts (chorus, drop, peak) tall and bright, the rising ones in between, and the soft ones
-        // (verses, bridges, breaks, intro and outro) low and faint. The phase that plays is lit.
-        if (cues.isNotEmpty() && duration > 0) PhaseRibbon(cues, duration, position, accent, Modifier.matchParentSize())
-    }
+    val max = duration.coerceAtLeast(1).toFloat()
+    Slider(seeking ?: position.toFloat().coerceIn(0f, max), { seeking = it; onTouch() }, Modifier.fillMaxWidth().height(32.dp),
+        enabled = duration > 0, valueRange = 0f..max, onValueChangeFinished = { seeking?.let { vm.seek(it.toLong()) }; seeking = null },
+        thumb = { Box(Modifier.size(6.dp, 18.dp).background(accent)) },
+        // The song in its parts: what is loaded is clearer, so that it shows how far a seek can go without waiting.
+        track = { SongTrack(cues, duration, (it.value / max).coerceIn(0f, 1f), (buffered / max).coerceIn(0f, 1f), Color.White, accent, round = false, Modifier.fillMaxWidth().height(14.dp)) })
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(formatDuration(seeking?.toLong() ?: position), fontFamily = AppFonts.mono, fontSize = 11.sp, color = Color.White.copy(alpha = .7f))
         Text(formatDuration(duration), fontFamily = AppFonts.mono, fontSize = 11.sp, color = Color.White.copy(alpha = .7f))

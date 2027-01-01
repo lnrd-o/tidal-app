@@ -200,12 +200,13 @@ class MixRecipeTest {
         assertEquals(10_000L, map.firstMs); assertNull(VocalMap.of(listOf(LyricLine(0, ""))))
     }
 
-    @Test fun hotCuesAreProposedOnlyWhereTheListenerHasNone() {
-        val cues = listOf(Cue(CueKind.INTRO, 500), Cue(CueKind.DROP, 64_000), Cue(CueKind.OUTRO, 180_000))
-        val all = HotCues.suggest(emptyList(), cues, 20_000, 120.0)
-        assertEquals(listOf(500L, 32_000L, 20_000L, 180_000L), all.map { it.atMs }); assertEquals("ABCD", all.map { it.letter }.joinToString(""))
+    @Test fun hotCuesAreSetOnlyWhereTheListenerHasNone() {
+        val cues = listOf(Cue(CueKind.INTRO, 0), Cue(CueKind.DROP, 64_000), Cue(CueKind.OUTRO, 180_000))
+        val song = SongMap(cues, 220_000, 120.0, voiceMs = 20_500)
+        val all = HotCues.suggest(emptyList(), song)
+        assertEquals("ABCH", all.map { it.letter }.joinToString("")); assertEquals(listOf(0L, 32_000L, 20_000L, 180_000L), all.map { it.atMs })
         val own = listOf(HotCue(1, 99_000), HotCue(6, 180_200))
-        assertEquals(listOf(0, 2), HotCues.suggest(own, cues, 20_000, 120.0).map { it.slot })
+        assertEquals(listOf(0, 2), HotCues.suggest(own, song).map { it.slot })
         assertEquals(180_200L, HotCues.exit(own, 200_000, 120_000)!!.atMs); assertNull(HotCues.exit(own, 200_000, 190_000)); assertNull(HotCues.entry(own, 200_000)); assertNotNull(HotCues.entry(own, 400_000))
         assertEquals(Countdown(CueKind.DROP, 8, 0), HotCues.countdown(cues, 48_000, 120.0)); assertEquals(Countdown(CueKind.DROP, 0, 1), HotCues.countdown(cues, 63_600, 120.0))
     }

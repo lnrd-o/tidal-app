@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import io.github.lnrdo.mytidal.core.VisualShow
@@ -31,7 +32,7 @@ internal fun DrawScope.ring(d: VisualData, color: Color) {
     val inner = side * (.44f + .06f * d.bass); val room = side * .46f
     val bars = d.columns * 2
     val thick = (TURN * inner / bars * .55f).coerceAtLeast(2f)
-    drawCircle(Brush.radialGradient(listOf(color.copy(alpha = .10f + .30f * d.bass), Color.Transparent), c, inner), inner, c)
+    drawCircle(Brush.radialGradient(listOf(color.copy(alpha = .10f + .30f * d.bass), color.copy(alpha = 0f)), c, inner), inner, c)
     drawCircle(color.copy(alpha = .8f), inner - thick, c, style = Stroke(1.5.dp.toPx()))
     for (i in 0 until bars) {
         val column = if (i < d.columns) i else bars - 1 - i
@@ -48,6 +49,8 @@ internal fun DrawScope.ring(d: VisualData, color: Color) {
 internal fun DrawScope.mountains(d: VisualData, color: Color) {
     val layers = 16
     val back = size.height * .30f; val front = size.height * .97f
+    // Each range hides what is behind it by taking it away, not by painting over it, so that it stands on any ground.
+    drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, size), androidx.compose.ui.graphics.Paint())
     for (layer in layers - 1 downTo 0) {
         // Each range moves back a little at every frame, not a whole step at once.
         val depth = ((layer + d.show.glide) / layers).coerceAtMost(1f)
@@ -60,16 +63,21 @@ internal fun DrawScope.mountains(d: VisualData, color: Color) {
         // The low notes stand in the middle, so the highest peak is there.
         val line = smoothPath(d.paths[0], n * 2, { left + it * wide / (n * 2 - 1) }, { base - row[if (it < n) n - 1 - it else it - n] * tall })
         val fill = d.paths[1].apply { reset(); addPath(line); lineTo(left + wide, base); lineTo(left, base); close() }
-        drawPath(fill, Brush.verticalGradient(listOf(lerp(Color.Black, color, .22f * near).copy(alpha = .96f), Color.Black.copy(alpha = .9f)), base - tall, base))
+        drawPath(fill, Color.Black, blendMode = androidx.compose.ui.graphics.BlendMode.Clear)
+        drawPath(fill, Brush.verticalGradient(listOf(color.copy(alpha = .30f * near), color.copy(alpha = 0f)), base - tall, base))
         drawPath(line, color.copy(alpha = (.12f + .88f * near * near) * if (layer == layers - 1) 1f - d.show.glide else 1f), style = Stroke((.8f + 1.6f * near).dp.toPx(), join = StrokeJoin.Round))
     }
+    drawContext.canvas.restore()
 }
 
 /** Sparks that leap at each beat over a low glow. */
 internal fun DrawScope.particles(d: VisualData, color: Color) {
     val show = d.show
     val floor = size.height * .8f
-    drawOval(Brush.radialGradient(listOf(color.copy(alpha = .15f + .5f * d.bass), Color.Transparent), Offset(size.width / 2f, floor), size.width * .5f), Offset(0f, floor - size.height * .1f), Size(size.width, size.height * .2f))
+    // A light on the floor, flat and without an edge.
+    withTransform({ scale(1f, .24f, Offset(size.width / 2f, floor)) }) {
+        drawCircle(Brush.radialGradient(listOf(color.copy(alpha = .15f + .5f * d.bass), color.copy(alpha = 0f)), Offset(size.width / 2f, floor), size.width * .5f), size.width * .5f, Offset(size.width / 2f, floor))
+    }
     val n = d.columns
     for (i in 0 until n) {
         val x = (i + .5f) * size.width / n
@@ -130,7 +138,7 @@ internal fun DrawScope.tunnel(d: VisualData, color: Color) {
         val alpha = (z * 2.2f).coerceAtMost(1f) * (1f - ((z - .86f) / .14f).coerceIn(0f, 1f))
         drawPath(path, color.copy(alpha = alpha * (.35f + .65f * d.bass)), style = Stroke((.6f + 5f * near + 3f * near * d.bass).dp.toPx(), join = StrokeJoin.Round))
     }
-    drawCircle(Brush.radialGradient(listOf(color.copy(alpha = .25f + .55f * d.bass), Color.Transparent), c, far * .16f), far * .16f, c)
+    drawCircle(Brush.radialGradient(listOf(color.copy(alpha = .25f + .55f * d.bass), color.copy(alpha = 0f)), c, far * .16f), far * .16f, c)
 }
 
 /** The spectrum runs down the screen as time goes by: the newest at the top, bright where it was loud. */
@@ -168,7 +176,7 @@ internal fun DrawScope.needles(d: VisualData, color: Color) {
         drawArc(color.copy(alpha = .3f), 180f * 1.22f, 180f * .56f, false, Offset(pivot.x - r * 1.04f, pivot.y - r * 1.04f), Size(r * 2.08f, r * 2.08f), style = Stroke(1.dp.toPx()))
         drawLine(color.copy(alpha = .25f), pivot, at(level, r * .96f), 8.dp.toPx(), StrokeCap.Round)
         drawLine(if (level > .78f) NeedleRed else color, pivot, at(level, r * .96f), 2.5.dp.toPx(), StrokeCap.Round)
-        drawCircle(color, 7.dp.toPx(), pivot); drawCircle(Color.Black, 3.dp.toPx(), pivot)
+        drawCircle(color, 6.dp.toPx(), pivot)
     }
 }
 
@@ -225,7 +233,7 @@ internal fun DrawScope.liquid(d: VisualData, color: Color) {
     for (i in 0 until drops) {
         val at = Offset(xs[i], ys[i])
         drawCircle(color, rs[i], at)
-        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .55f), Color.Transparent), Offset(at.x - rs[i] * .35f, at.y - rs[i] * .4f), rs[i] * .7f), rs[i] * .7f, Offset(at.x - rs[i] * .3f, at.y - rs[i] * .3f))
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .38f), Color.White.copy(alpha = 0f)), Offset(at.x - rs[i] * .35f, at.y - rs[i] * .35f), rs[i] * .5f), rs[i] * .5f, Offset(at.x - rs[i] * .35f, at.y - rs[i] * .35f))
     }
 }
 

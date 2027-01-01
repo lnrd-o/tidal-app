@@ -57,7 +57,20 @@ android {
         // QNN loads its NPU libraries from files on disk, so the native libraries are unpacked at install.
         jniLibs.useLegacyPackaging = true
     }
-    testOptions { animationsDisabled = true }
+    testOptions {
+        animationsDisabled = true
+        // The screens are drawn on the computer by Robolectric. -Ppictures=<folder> saves them there, to look at.
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.maxHeapSize = "3g"
+                it.systemProperty("robolectric.graphicsMode", "NATIVE")
+                it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                providers.gradleProperty("pictures").orNull?.let { folder -> it.systemProperty("pictures", folder) }
+                providers.environmentVariable("PICTURES_ONLY").orNull?.let { part -> it.systemProperty("only", part) }
+            }
+        }
+    }
     // The small native engine that streams to a USB DAC with the app's own driver (app/src/main/cpp).
     ndkVersion = "28.2.13676358"
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
@@ -91,6 +104,10 @@ dependencies {
     implementation(libs.media3.datasource)
     implementation(libs.work.runtime)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.test)
+    testImplementation(libs.androidx.test.junit)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.test)
     androidTestImplementation(libs.androidx.test.runner)

@@ -63,7 +63,7 @@ fun DjaiSheet(on: Boolean, neural: Boolean, trackId: String?, cues: List<io.gith
             Spacer(Modifier.height(16.dp))
             if (!on) {
                 Text(stringResource(R.string.settings_djai_text), fontFamily = AppFonts.body, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .7f))
-                if (vm != null && trackId != null) CuePad(vm, trackId, cues, voiceMs, Modifier.padding(top = 18.dp))
+                if (vm != null && trackId != null) CuePad(vm, trackId, cues, duration, voiceMs, Modifier.padding(top = 18.dp))
                 return@Column
             }
             // Facts in one line: how good the coming mix is, and where the rhythm model runs.
@@ -72,12 +72,12 @@ fun DjaiSheet(on: Boolean, neural: Boolean, trackId: String?, cues: List<io.gith
                 Fact(stringResource(R.string.djsheet_match), if (match != null) "%.0f%%".format(match * 100) else "—", matchColor(match, MaterialTheme.colorScheme.onSurface))
                 Spacer(Modifier.width(20.dp))
                 Fact(stringResource(R.string.djsheet_next), if (ui.phase == DjPhase.PLANNED) formatDuration(ui.startsInMs) else if (ui.phase == DjPhase.MIXING) stringResource(R.string.djai_mixing) else "—", MaterialTheme.colorScheme.onSurface)
-                if (neural) {
+                val where = model.loaded
+                if (neural && where != null) {
                     Spacer(Modifier.width(20.dp))
-                    val where = model.loaded
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Fact(stringResource(R.string.djsheet_model), where?.name ?: "—", MaterialTheme.colorScheme.onSurface)
-                        if (where != null) {
+                        Fact(stringResource(R.string.djsheet_model), where.name, MaterialTheme.colorScheme.onSurface)
+                        run {
                             Spacer(Modifier.width(6.dp))
                             androidx.compose.foundation.layout.Box(Modifier.size(8.dp).background(when (where) { Accelerator.NPU -> Color(0xFFD6B56A); Accelerator.GPU -> Color(0xFF3B82F6); else -> MaterialTheme.colorScheme.onSurface }))
                         }
@@ -116,12 +116,12 @@ fun DjaiSheet(on: Boolean, neural: Boolean, trackId: String?, cues: List<io.gith
                         Fact(stringResource(R.string.countdown_next_part), stringResource(if (left.bars > 0) R.string.countdown_bars else R.string.countdown_beats, stringResource(phaseName(left.kind)), if (left.bars > 0) left.bars else left.beats), MaterialTheme.colorScheme.onSurface)
                     }
                 }
-                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(20.dp).padding(top = 6.dp)) { PhaseRibbon(cues, duration, position, Color(0xFFD6B56A), Modifier.matchParentSize()) }
+                SongTrack(cues, duration, if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f, 0f, MaterialTheme.colorScheme.onSurface, goldInk(), round = true, Modifier.fillMaxWidth().padding(top = 8.dp).height(14.dp))
             }
             Spacer(Modifier.height(16.dp))
             DjStrip()
             if (vm != null && trackId != null) {
-                CuePad(vm, trackId, cues, voiceMs, Modifier.padding(top = 18.dp))
+                CuePad(vm, trackId, cues, duration, voiceMs, Modifier.padding(top = 18.dp))
                 LoopPad(vm, trackId, Modifier.padding(top = 18.dp))
             }
             if (neural && trackId != null) RhythmConfirmCard(trackId, Modifier.padding(top = 12.dp))

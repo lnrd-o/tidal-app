@@ -5,9 +5,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import io.github.lnrdo.mytidal.R
 import io.github.lnrdo.mytidal.core.dj.Cue
@@ -30,31 +33,25 @@ fun phaseName(kind: CueKind): Int = when (kind) {
 }
 
 /**
- * The song as a ribbon of phases over its seek line. Each phase is a block as long as the part of the song it covers: the energetic ones are tall and in the
- * accent colour, the building ones are half as tall, and the soft ones are low and faint. The phase that plays now is the brightest of its kind.
+ * The song as one track, cut into its parts: the energetic ones (chorus, drop, peak) are tall and carry a little of the accent, the ones that build are in
+ * between, and the soft ones are low. What was played is full, what is loaded a shade clearer than the rest. A song whose parts are not known is one piece.
+ * [swell] makes the track a little taller, for a finger that is on it.
  */
 @Composable
-fun PhaseRibbon(cues: List<Cue>, duration: Long, position: Long, accent: Color, modifier: Modifier = Modifier) {
+fun SongTrack(cues: List<Cue>, duration: Long, played: Float, loaded: Float, ink: Color, accent: Color, round: Boolean, modifier: Modifier = Modifier, swell: () -> Float = { 0f }) {
     val phases = remember(cues, duration) { SongPhases.build(cues, duration) }
-    if (phases.isEmpty()) return
-    val ink = androidx.compose.material3.LocalContentColor.current
     Canvas(modifier) {
-        val edge = 5.dp.toPx()
-        val span = size.width - 2 * edge
-        val gap = 1.5.dp.toPx()
-        val base = 12.dp.toPx() // the ribbon stands on this line, above the seek line
-        val now = SongPhases.at(phases, position)
-        for (phase in phases) {
-            val x0 = edge + phase.startMs.toFloat() / duration * span
-            val x1 = edge + phase.endMs.toFloat() / duration * span
-            val height = when (phase.level) { PhaseLevel.ENERGETIC -> 9.dp.toPx(); PhaseLevel.RISING -> 5.dp.toPx(); PhaseLevel.SOFT -> 2.5.dp.toPx() }
-            val lit = phase === now
-            val color = when (phase.level) {
-                PhaseLevel.ENERGETIC -> accent.copy(alpha = if (lit) 1f else .75f)
-                PhaseLevel.RISING -> ink.copy(alpha = if (lit) .85f else .5f)
-                PhaseLevel.SOFT -> ink.copy(alpha = if (lit) .6f else .28f)
-            }
-            drawRect(color, Offset(x0, base - height), Size((x1 - x0 - gap).coerceAtLeast(1f), height))
+        val gap = 2.dp.toPx(); val unit = (if (round) 1f else .7f) * (1f + .25f * swell())
+        fun piece(from: Float, to: Float, tall: Float, strong: Boolean) {
+            val x0 = from * size.width; val x1 = (to * size.width - if (to < 1f) gap else 0f).coerceAtLeast(x0 + 1f)
+            val h = tall * unit * density; val top = (size.height - h) / 2f
+            val corner = CornerRadius(if (round) minOf(h, x1 - x0) / 2f else 0f)
+            fun lay(color: Color, until: Float) { if (until > x0) clipRect(x0, 0f, until.coerceAtMost(x1), size.height) { drawRoundRect(color, Offset(x0, top), Size(x1 - x0, h), corner) } }
+            lay(if (strong) lerp(ink, accent, .7f).copy(alpha = .42f) else ink.copy(alpha = .2f), x1)
+            lay(ink.copy(alpha = .16f), loaded * size.width)
+            lay(accent, played * size.width)
         }
+        if (phases.isEmpty() || duration <= 0) piece(0f, 1f, 6f, false)
+        else for (p in phases) piece(p.startMs.toFloat() / duration, p.endMs.toFloat() / duration, when (p.level) { PhaseLevel.ENERGETIC -> 10f; PhaseLevel.RISING -> 7f; PhaseLevel.SOFT -> 5f }, p.level == PhaseLevel.ENERGETIC)
     }
 }

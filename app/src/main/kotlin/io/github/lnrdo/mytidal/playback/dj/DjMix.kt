@@ -70,6 +70,8 @@ data class DjUi(
     val tempoScore: Double? = null, val energyScore: Double? = null, val genreScore: Double? = null,
     /** The cue points of the two songs inside the transition, by its beats. */
     val cuesOut: List<MixCue> = emptyList(), val cuesIn: List<MixCue> = emptyList(),
+    /** Where D'JAI leaves the song and enters the next one. Null where a cue of the listener says it. */
+    val exit: io.github.lnrdo.mytidal.core.dj.Spot? = null, val entry: io.github.lnrdo.mytidal.core.dj.Spot? = null,
     /** The last transition that was made. */
     val last: LastMix? = null,
 )

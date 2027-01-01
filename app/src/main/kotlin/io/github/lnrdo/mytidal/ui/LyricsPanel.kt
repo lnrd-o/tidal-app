@@ -77,15 +77,16 @@ private fun SyncedLyrics(given: Lyrics, style: LyricStyle, large: Int, onSeek: (
         listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) pausedUntil = System.currentTimeMillis() + MANUAL_SCROLL_PAUSE_MS }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val offset = with(androidx.compose.ui.platform.LocalDensity.current) { -(maxHeight * 0.3f).roundToPx() }
+        // The place of a line is counted from under the margin at the top: the line that sings comes to rest there. A low panel gives the margin to the words.
+        val top = maxHeight * if (maxHeight < 240.dp) .16f else .3f
         LaunchedEffect(current) {
-            if (current >= 0 && System.currentTimeMillis() >= pausedUntil) listState.animateScrollToItem(current, offset)
+            if (current >= 0 && System.currentTimeMillis() >= pausedUntil) listState.animateScrollToItem(current)
             // Nothing to wait for: the scroll is short and the spring on the lines gives the motion.
         }
         val size = lyricSize(maxWidth, large)
         CompositionLocalProvider(LocalLayoutDirection provides if (lyrics.rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
             if (style.stage) LyricStage(style, lyrics.lines, current, clock, size, Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 8.dp), onSeek = onSeek)
-            else LazyColumn(Modifier.fillMaxSize().softEdges(), state = listState, contentPadding = PaddingValues(top = maxHeight * 0.3f, bottom = maxHeight * 0.6f, start = 8.dp, end = 8.dp)) {
+            else LazyColumn(Modifier.fillMaxSize().softEdges(), state = listState, contentPadding = PaddingValues(top = top, bottom = maxHeight * 0.6f, start = 8.dp, end = 8.dp)) {
                 itemsIndexed(lyrics.lines, key = { index, line -> "$index:${line.timeMs}" }) { index, line ->
                     val end = lyrics.lines.getOrNull(index + 1)?.timeMs ?: (line.timeMs + 5_000L)
                     LyricLineView(style, line.text, line.timeMs, end, index, current, lyrics.rightToLeft, clock, size) { onSeek(line.timeMs) }

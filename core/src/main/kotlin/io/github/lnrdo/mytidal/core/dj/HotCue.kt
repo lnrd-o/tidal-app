@@ -13,17 +13,8 @@ data class Countdown(val kind: CueKind, val bars: Int, val beats: Int)
 object HotCues {
     const val SLOTS = 8
 
-    /**
-     * What D'JAI proposes for the first four slots: A the intro, B sixteen bars before the drop, C where the voice comes in, D the outro. Only for the slots
-     * that the listener [own]s nothing in, and never at a place that one of theirs is at.
-     */
-    fun suggest(own: List<HotCue>, cues: List<Cue>, voiceMs: Long?, bpm: Double?, beatsPerBar: Int = 4): List<HotCue> {
-        fun at(kind: CueKind) = cues.firstOrNull { it.kind == kind }?.atMs
-        val drop = at(CueKind.DROP)
-        val places = listOf(at(CueKind.INTRO) ?: at(CueKind.START), if (drop != null && bpm != null) (drop - (16 * beatsPerBar * 60_000.0 / bpm).toLong()).coerceAtLeast(0L) else null,
-            voiceMs, cues.lastOrNull { it.kind == CueKind.OUTRO }?.atMs)
-        return places.mapIndexedNotNull { slot, ms -> ms?.takeIf { own.none { o -> o.slot == slot || kotlin.math.abs(o.atMs - ms) < 500 } }?.let { HotCue(slot, it) } }
-    }
+    /** The cues that D'JAI sets ([AutoCues]), in the slots that the listener [own]s nothing in, and never at a place that one of theirs is at. */
+    fun suggest(own: List<HotCue>, song: SongMap): List<HotCue> = AutoCues.of(song).filter { mark -> own.none { it.slot == mark.spot.ordinal || kotlin.math.abs(it.atMs - mark.atMs) < 500 } }.map { HotCue(it.spot.ordinal, it.atMs) }
 
     /** The listener's cue that a mix enters a song at: the first one in its first 45 percent. */
     fun entry(own: List<HotCue>, durationMs: Long): HotCue? = own.filter { durationMs <= 0 || it.atMs < durationMs * 45 / 100 }.minByOrNull { it.atMs }

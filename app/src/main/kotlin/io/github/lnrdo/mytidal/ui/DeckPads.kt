@@ -66,23 +66,26 @@ private fun Label(text: String) = Text(text.uppercase(), fontFamily = AppFonts.b
 
 /**
  * The eight cues of the song, from A to H. A touch goes to the cue, or sets an empty one where the song is now. A long touch changes or deletes it. The ones that
- * D'JAI proposes are only outlined, until the listener keeps them.
+ * D'JAI sets by itself are tinted, and full once the listener keeps them. The one that the coming mix leaves from has a thicker edge.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-fun CuePad(vm: MainViewModel, trackId: String, cues: List<Cue>, voiceMs: Long?, modifier: Modifier = Modifier) {
+fun CuePad(vm: MainViewModel, trackId: String, cues: List<Cue>, duration: Long, voiceMs: Long?, modifier: Modifier = Modifier) {
     val revision by (androidx.compose.ui.platform.LocalContext.current.applicationContext as io.github.lnrdo.mytidal.OpenTuneApp).library.cueChanges.collectAsStateWithLifecycle()
     var own by remember(trackId) { mutableStateOf(emptyList<HotCue>()) }
     LaunchedEffect(trackId, revision) { own = vm.hotCuesOf(trackId) }
     val grid by DjMix.songGrid.collectAsStateWithLifecycle()
     val known by DjMix.known.collectAsStateWithLifecycle()
     val position = LocalPlaybackPosition.current.collectAsStateWithLifecycle()
+    val ui = DjMix.ui.collectAsStateWithLifecycle()
     val bpm = grid?.takeIf { it.song == trackId }?.let { 60_000 / it.periodMs } ?: known[trackId]?.bpm
-    val proposed = remember(own, cues, voiceMs, bpm?.toInt()) { HotCues.suggest(own, cues, voiceMs, bpm) }
+    val proposed = remember(own, cues, voiceMs, duration, bpm) { if (cues.isEmpty()) emptyList() else HotCues.suggest(own, io.github.lnrdo.mytidal.core.dj.SongMap(cues, duration, bpm, grid?.takeIf { it.song == trackId }?.beatsPerBar ?: 4, voiceMs = voiceMs)) }
+    val leaving by remember(trackId) { androidx.compose.runtime.derivedStateOf { ui.value.takeIf { it.idOut == trackId }?.exit?.ordinal } }
     var editing by remember(trackId) { mutableStateOf<HotCue?>(null) }
     Column(modifier.fillMaxWidth().testTag("cue-pad"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Label(stringResource(R.string.cue_title))
+        if (proposed.isNotEmpty()) Text(stringResource(R.string.cue_auto), fontFamily = AppFonts.body, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .7f))
         for (row in 0..1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (slot in row * 4 until row * 4 + 4) {
                 val mine = own.firstOrNull { it.slot == slot }
@@ -96,8 +99,8 @@ fun CuePad(vm: MainViewModel, trackId: String, cues: List<Cue>, voiceMs: Long?, 
                     cue != null -> stringResource(R.string.cue_says_proposed, letter.toString(), name.orEmpty(), time!!)
                     else -> stringResource(R.string.cue_says_empty, letter.toString())
                 }
-                Column(Modifier.weight(1f).clip(MaterialTheme.shapes.small).background(if (mine != null) colour else Color.Transparent)
-                    .border(1.dp, if (mine != null) colour else if (cue != null) colour else MaterialTheme.colorScheme.onSurface.copy(alpha = .2f), MaterialTheme.shapes.small)
+                Column(Modifier.weight(1f).clip(MaterialTheme.shapes.small).background(if (mine != null) colour else if (cue != null) colour.copy(alpha = .2f) else Color.Transparent)
+                    .border(if (mine == null && cue != null && slot == leaving) 2.5.dp else 1.dp, if (cue != null) colour else MaterialTheme.colorScheme.onSurface.copy(alpha = .2f), MaterialTheme.shapes.small)
                     .combinedClickable(role = Role.Button, onLongClickLabel = stringResource(R.string.cue_edit), onLongClick = { editing = cue ?: HotCue(slot, position.value) },
                         onClick = { if (cue != null) vm.deck(DeckAction.Cue(cue.atMs)) else vm.keepHotCue(trackId, HotCue(slot, position.value), snap = true) })
                     .semantics(mergeDescendants = true) { contentDescription = says }.heightIn(min = 54.dp).padding(horizontal = 8.dp, vertical = 6.dp)) {
@@ -113,7 +116,7 @@ fun CuePad(vm: MainViewModel, trackId: String, cues: List<Cue>, voiceMs: Long?, 
     }
     editing?.let { cue ->
         val mine = own.any { it.slot == cue.slot }
-        val startName = cue.name.ifBlank { if (mine || cue.slot > 3) "" else stringResource(ProposedNames[cue.slot]) }
+        val startName = cue.name.ifBlank { if (mine) "" else stringResource(ProposedNames[cue.slot]) }
         var name by remember(cue) { mutableStateOf(startName) }
         var mark by remember(cue) { mutableIntStateOf(cue.mark.coerceIn(0, 7)) }
         AlertDialog(onDismissRequest = { editing = null }, title = { Text(stringResource(R.string.cue_edit_title, cue.letter.toString(), formatDuration(cue.atMs))) }, text = {
@@ -134,7 +137,7 @@ fun CuePad(vm: MainViewModel, trackId: String, cues: List<Cue>, voiceMs: Long?, 
     }
 }
 
-private val ProposedNames = intArrayOf(R.string.phase_intro, R.string.cue_before_drop, R.string.cue_voice, R.string.phase_outro, R.string.cue_set, R.string.cue_set, R.string.cue_set, R.string.cue_set)
+private val ProposedNames = intArrayOf(R.string.phase_intro, R.string.cue_before_drop, R.string.cue_voice, R.string.phase_chorus, R.string.phase_break, R.string.cue_last_chorus, R.string.cue_mix_out, R.string.phase_outro)
 
 /** Loops and jumps by the beat. They need the beats of the song, so they wait until those are known. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

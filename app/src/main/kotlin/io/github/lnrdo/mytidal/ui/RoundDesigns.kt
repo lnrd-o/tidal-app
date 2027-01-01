@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.os.Build
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -78,9 +79,12 @@ internal class PlayerRoom(val width: Dp, val height: Dp) {
 @UnstableApi
 @Composable
 private fun SoftStage(p: PlayerParts, shade: Float = 1f) {
-    val base = MaterialTheme.colorScheme.background
+    val scheme = MaterialTheme.colorScheme
+    // In light the stage keeps more of the cover and a touch of its dark tone, so that the white panes stand out.
+    val dark = LocalAppTheme.current.dark
+    val base = if (dark) scheme.background else androidx.compose.ui.graphics.lerp(scheme.background, scheme.primary, .16f)
     SoftCover(p.track.artwork, Modifier.fillMaxSize())
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(base.copy(alpha = .30f * shade), base.copy(alpha = .48f * shade), base.copy(alpha = .78f * shade)))))
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(base.copy(alpha = .30f * shade), base.copy(alpha = .48f * shade), base.copy(alpha = (if (dark) .78f else .62f) * shade)))))
     if (p.state.settings.adaptColor) Box(Modifier.fillMaxSize().background(p.accent.copy(alpha = .08f)))
     if (!p.edge) BlackTop()
 }
@@ -100,7 +104,14 @@ private fun Framed(p: PlayerParts, modifier: Modifier, square: Boolean) {
     if (p.lyrics) Box(modifier.clip(shape).blurPane(shape, fill = .3f).padding(horizontal = 12.dp).testTag("lyrics")) { LyricsPanel(p.state, p.vm, Modifier.fillMaxSize()) }
     else if (square) BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         Box(Modifier.size(minOf(maxWidth, maxHeight)).clip(shape)) { Cover(p.state, p.vm, p.track, p.accent, Modifier.fillMaxSize(), fade = false, onCredits = p.onCredits) }
-    } else Box(modifier.clip(shape)) { Cover(p.state, p.vm, p.track, p.accent, Modifier.fillMaxSize(), fade = false, onCredits = p.onCredits) }
+    } else BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        // A cover is a square: a room that is much wider shows it whole on a blur of itself, and a taller one leaves air, so that no title is cut off.
+        val wide = maxWidth > maxHeight * 1.2f
+        Box(Modifier.size(maxWidth, minOf(maxWidth, maxHeight)).clip(shape), contentAlignment = Alignment.Center) {
+            if (wide) { SoftCover(p.track.artwork, Modifier.fillMaxSize()); Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = .25f))) }
+            Cover(p.state, p.vm, p.track, p.accent, if (wide) Modifier.fillMaxHeight().aspectRatio(1f) else Modifier.fillMaxSize(), fade = false, onCredits = p.onCredits)
+        }
+    }
 }
 
 // Cards
@@ -126,6 +137,7 @@ internal fun CardsPlayer(p: PlayerParts, room: PlayerRoom) {
         Column(Modifier.weight(1.1f).widthIn(max = 560.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically), content = cards)
     } else Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = margin, vertical = 8.dp).then(if (room.low) Modifier.verticalScroll(rememberScrollState()) else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(gap)) {
+        Handle(Modifier)
         Framed(p, (if (room.low) Modifier.height(room.height * .5f) else Modifier.weight(1f)).widthIn(max = 620.dp).fillMaxWidth(), square = false)
         Column(Modifier.widthIn(max = 620.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap), content = cards)
     }
@@ -153,7 +165,7 @@ private fun DjCard(p: PlayerParts, modifier: Modifier) {
     val next by remember { derivedStateOf { ui.value.nextTitle } }
     val step by remember { derivedStateOf { ui.value.step } }
     val text = when (phase) {
-        DjPhase.OFF -> stringResource(R.string.cards_dj_off)
+        DjPhase.OFF -> stringResource(if (on) R.string.cards_dj_listening else R.string.cards_dj_off)
         DjPhase.WAITING, DjPhase.READING -> stringResource(R.string.cards_dj_listening)
         DjPhase.PLANNED -> next?.let { stringResource(R.string.rounded_dj_mix_in, formatDuration(seconds * 1000), it) } ?: stringResource(R.string.rounded_dj_mix_in_plain, formatDuration(seconds * 1000))
         DjPhase.MIXING -> step?.let { stepWords(it) } ?: next?.let { stringResource(R.string.rounded_dj_mixing, it) } ?: stringResource(R.string.rounded_dj_mixing_plain)
@@ -205,7 +217,8 @@ internal fun GlassPlayer(p: PlayerParts, room: PlayerRoom) {
         Framed(p, Modifier.weight(1f).fillMaxHeight(), square = true)
         Column(Modifier.weight(1.1f).widthIn(max = 540.dp).verticalScroll(rememberScrollState())) { panel(Modifier.fillMaxWidth()) }
     } else Column(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 14.dp, end = 14.dp, bottom = 12.dp).then(if (room.low) Modifier.verticalScroll(rememberScrollState()) else Modifier), horizontalAlignment = Alignment.CenterHorizontally) {
-        Framed(p, (if (room.low) Modifier.height(room.height * .5f) else Modifier.weight(1f)).widthIn(max = 620.dp).fillMaxWidth().padding(horizontal = if (p.lyrics) 0.dp else 14.dp, vertical = 18.dp), square = true)
+        Handle(Modifier.padding(top = 8.dp))
+        Framed(p, (if (room.low) Modifier.height(room.height * .5f) else Modifier.weight(1f)).widthIn(max = 620.dp).fillMaxWidth().padding(horizontal = if (p.lyrics) 0.dp else 14.dp, vertical = 14.dp), square = true)
         panel(Modifier.widthIn(max = 620.dp).fillMaxWidth())
     }
 }
@@ -247,9 +260,12 @@ internal fun ImmersivePlayer(p: PlayerParts, room: PlayerRoom) {
             SoftCover(p.track.artwork, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(base.copy(alpha = .58f)))
             val foot = with(LocalDensity.current) { controls.toDp() }
-            // A phrase that fills the panel keeps clear of the controls; a list runs on behind them.
+            // The words stand over the controls while these are shown, and take the whole screen when they leave. A phrase that fills its panel keeps its place. Lying on
+            // its side the screen has no room for both: the words step back.
             val stage = LyricStyle.of(p.state.settings.lyricStyle).stage
-            Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = p.side).padding(bottom = if (stage && !room.landscape) foot else 0.dp), contentAlignment = Alignment.TopCenter) {
+            val lift by androidx.compose.animation.core.animateDpAsState(if (room.landscape || !shown && !stage) 0.dp else (foot - if (stage) 0.dp else 40.dp).coerceAtLeast(0.dp), tween(420), label = "words-lift")
+            val faint by androidx.compose.animation.core.animateFloatAsState(if (room.landscape && shown) .12f else 1f, tween(300), label = "words-faint")
+            Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = p.side).padding(bottom = lift).graphicsLayer { alpha = faint }, contentAlignment = Alignment.TopCenter) {
                 LyricsPanel(p.state, p.vm, Modifier.widthIn(max = 720.dp).fillMaxSize().testTag("lyrics"))
             }
         } else {
@@ -258,8 +274,9 @@ internal fun ImmersivePlayer(p: PlayerParts, room: PlayerRoom) {
         }
         // The status bar stays readable over any picture.
         if (p.edge) Box(Modifier.fillMaxWidth().height(96.dp).background(Brush.verticalGradient(listOf(base.copy(alpha = .55f), Color.Transparent)))) else BlackTop()
+        if (!room.landscape) AnimatedVisibility(shown, Modifier.align(Alignment.TopCenter), enter = fadeIn(tween(180)), exit = fadeOut(tween(500))) { Handle(Modifier.statusBarsPadding().padding(top = 8.dp)) }
         AnimatedVisibility(shown, Modifier.align(if (room.landscape) Alignment.BottomEnd else Alignment.BottomCenter), enter = fadeIn(tween(180)), exit = fadeOut(tween(500))) {
-            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, .28f to base.copy(alpha = .66f), 1f to base.copy(alpha = .94f)))
+            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, .24f to base.copy(alpha = if (LocalAppTheme.current.dark) .66f else .84f), 1f to base.copy(alpha = .95f)))
                 .onSizeChanged { controls = it.height }, contentAlignment = Alignment.BottomCenter) {
                 Column(Modifier.navigationBarsPadding().padding(horizontal = p.side).padding(top = if (room.low) 24.dp else 72.dp, bottom = 12.dp).widthIn(max = 620.dp).fillMaxWidth()
                     .heightIn(max = room.height * .86f).then(if (room.low) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
@@ -317,6 +334,7 @@ internal fun CompactPlayer(p: PlayerParts, room: PlayerRoom) {
         }
     } else Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 620.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Handle(Modifier.align(Alignment.CenterHorizontally))
             head()
             words(Modifier.weight(1.35f).fillMaxWidth())
             // A short screen has room for one of the two; the queue is still a touch away.
@@ -349,7 +367,7 @@ private fun NextSongs(p: PlayerParts, modifier: Modifier) {
                         Text(track.title, fontFamily = AppFonts.body, fontSize = 14.sp, fontWeight = if (now) FontWeight.Bold else FontWeight.Medium, color = if (now) MaterialTheme.colorScheme.primary else ink.copy(alpha = if (index < current) .5f else 1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(track.artist, fontFamily = AppFonts.body, fontSize = 12.sp, color = ink.copy(alpha = .6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (now) PlayingBars(p.state.playback.playing)
+                    if (now) PlayingBars(p.state.playback.playing, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }

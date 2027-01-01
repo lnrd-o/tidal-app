@@ -38,6 +38,7 @@ import io.github.lnrdo.mytidal.core.dj.MixMove
 import io.github.lnrdo.mytidal.core.dj.MixScript
 import io.github.lnrdo.mytidal.core.dj.MixStep
 import io.github.lnrdo.mytidal.core.dj.Recipe
+import io.github.lnrdo.mytidal.core.dj.Spot
 import io.github.lnrdo.mytidal.playback.dj.DjMix
 import io.github.lnrdo.mytidal.playback.dj.DjPhase
 import io.github.lnrdo.mytidal.playback.dj.DjUi
@@ -64,6 +65,16 @@ fun stepWords(step: MixStep): String = when (step.move) {
     MixMove.STEM -> stringResource(if (step.stem == 0) (if (step.incoming) R.string.step_voice_in else R.string.step_voice_out) else if (step.incoming) R.string.step_bass_in else R.string.step_bass_out)
 }
 
+@Composable
+private fun exitWords(spot: Spot): String? = when (spot) {
+    Spot.OUTRO -> R.string.exit_outro; Spot.MIX_OUT -> R.string.exit_mix_out; Spot.BREAK -> R.string.exit_break; else -> null
+}?.let { stringResource(it) }
+
+@Composable
+private fun entryWords(spot: Spot): String? = when (spot) {
+    Spot.INTRO -> R.string.entry_intro; Spot.DROP -> R.string.entry_drop; Spot.CHORUS -> R.string.entry_chorus; Spot.VOICE -> R.string.entry_voice; else -> null
+}?.let { stringResource(it) }
+
 /**
  * What D'JAI does along a transition: the way of mixing and what it does now in words, both songs with their volume, bass, filters, loops and cues, where the bass
  * changes hands, and what comes next. It is drawn from the same steps that the mixer runs.
@@ -81,6 +92,9 @@ fun MixWindow(ui: DjUi, tint: Color) {
     Column(Modifier.fillMaxWidth()) {
         ui.recipe?.let { Text(recipeName(it), fontFamily = AppFonts.body, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = tint) }
         Text(now?.let { stepWords(it) } ?: stringResource(if (mixing) R.string.step_blend else R.string.mix_ready), Modifier.padding(top = 2.dp), fontFamily = AppFonts.body, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .85f), maxLines = 2)
+        // The cues that D'JAI chose for this pair, and why the change is where it is.
+        val spots = listOfNotNull(ui.exit?.let { exitWords(it) }, ui.entry?.let { entryWords(it) })
+        if (spots.isNotEmpty()) Text(spots.joinToString(". ") + ".", Modifier.padding(top = 2.dp), fontFamily = AppFonts.body, fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .75f))
         val says = stringResource(R.string.mix_picture, ui.beats / 4)
         val ink = MaterialTheme.colorScheme.onSurface
         val paths = remember { List(4) { Path() } }
@@ -104,8 +118,6 @@ fun MixWindow(ui: DjUi, tint: Color) {
         }
     }
 }
-
-private val CueTint = Color(0xFFD6B56A)
 
 private fun DrawScope.drawMix(ui: DjUi, script: MixScript, tint: Color, ink: Color, paths: List<Path>, progress: Float) {
     val gap = 10.dp.toPx(); val lane = (size.height - gap) / 2; val w = size.width
@@ -144,7 +156,7 @@ private fun DrawScope.drawMix(ui: DjUi, script: MixScript, tint: Color, ink: Col
             MixMove.STEM -> if (s.stem == 0) drawLine(ink, Offset(x(s.from), if (song == 0) top + room * .15f else top + room * .85f), Offset(x(s.to), if (song == 0) top + room * .85f else top + room * .15f), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
             else -> Unit
         }
-        for (cue in if (song == 0) ui.cuesOut else ui.cuesIn) { val cx = x(cue.beat); drawRect(CueTint, Offset(cx, top), Size(1.5.dp.toPx(), room)); drawCircle(CueTint, 3.dp.toPx(), Offset(cx + .75.dp.toPx(), top + 3.dp.toPx())) }
+        for (cue in if (song == 0) ui.cuesOut else ui.cuesIn) { val cx = x(cue.beat); drawRect(ink.copy(alpha = .9f), Offset(cx, top), Size(1.5.dp.toPx(), room)); drawCircle(ink.copy(alpha = .9f), 3.dp.toPx(), Offset(cx + .75.dp.toPx(), top + 3.dp.toPx())) }
     }
     drawRect(ink, Offset(x(script.cut ?: (script.swap * script.beats)) - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height))
     if (progress >= 0f) { drawRect(ink.copy(alpha = .12f), Offset.Zero, Size(progress * w, size.height)); drawRect(tint, Offset(progress * w - 1.5.dp.toPx(), 0f), Size(3.dp.toPx(), size.height)) }

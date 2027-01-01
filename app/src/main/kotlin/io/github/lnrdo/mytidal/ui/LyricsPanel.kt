@@ -23,6 +23,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import io.github.lnrdo.mytidal.core.LyricTiming
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
@@ -44,7 +50,7 @@ fun LyricsPanel(state: AppState, vm: MainViewModel, modifier: Modifier = Modifie
         val lyrics = state.lyrics
         when {
             state.lyricsStatus == LyricsStatus.Loading || state.lyricsStatus == LyricsStatus.Idle -> CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 1.5.dp)
-            state.lyricsStatus == LyricsStatus.Ready && lyrics != null -> if (lyrics.synced) SyncedLyrics(lyrics, LyricStyle.of(state.settings.lyricStyle), vm::seek) else PlainLyrics(lyrics)
+            state.lyricsStatus == LyricsStatus.Ready && lyrics != null -> if (lyrics.synced) SyncedLyrics(lyrics, LyricStyle.of(state.settings.lyricStyle), state.settings.lyricSize, vm::seek) else PlainLyrics(lyrics)
             else -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                 Text(when (state.lyricsStatus) {
                     LyricsStatus.Offline -> stringResource(R.string.lyrics_offline)
@@ -58,8 +64,10 @@ fun LyricsPanel(state: AppState, vm: MainViewModel, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun SyncedLyrics(lyrics: Lyrics, style: LyricStyle, onSeek: (Long) -> Unit) {
-    val smooth = rememberSmoothPosition()
+private fun SyncedLyrics(given: Lyrics, style: LyricStyle, large: Int, onSeek: (Long) -> Unit) {
+    // The long waits between lines are lines of their own, which show how long there is to go.
+    val lyrics = remember(given) { given.copy(lines = LyricTiming.withRests(given.lines)) }
+    val clock = rememberLyricClock(style)
     val position = LocalPlaybackPosition.current.collectAsStateWithLifecycle()
     // The view changes only when the line changes, not each time the position does.
     val current by remember(lyrics) { derivedStateOf { lyrics.lineAt(position.value + LEAD_MS) } }
@@ -74,16 +82,24 @@ private fun SyncedLyrics(lyrics: Lyrics, style: LyricStyle, onSeek: (Long) -> Un
             if (current >= 0 && System.currentTimeMillis() >= pausedUntil) listState.animateScrollToItem(current, offset)
             // Nothing to wait for: the scroll is short and the spring on the lines gives the motion.
         }
+        val size = lyricSize(maxWidth, large)
         CompositionLocalProvider(LocalLayoutDirection provides if (lyrics.rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = maxHeight * 0.3f, bottom = maxHeight * 0.6f, start = 8.dp, end = 8.dp)) {
+            if (style.stage) LyricStage(style, lyrics.lines, current, clock, size, Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 8.dp), onSeek = onSeek)
+            else LazyColumn(Modifier.fillMaxSize().softEdges(), state = listState, contentPadding = PaddingValues(top = maxHeight * 0.3f, bottom = maxHeight * 0.6f, start = 8.dp, end = 8.dp)) {
                 itemsIndexed(lyrics.lines, key = { index, line -> "$index:${line.timeMs}" }) { index, line ->
                     val end = lyrics.lines.getOrNull(index + 1)?.timeMs ?: (line.timeMs + 5_000L)
-                    LyricLineView(style, line.text, line.timeMs, end, index, current, lyrics.rightToLeft, smooth) { onSeek(line.timeMs) }
+                    LyricLineView(style, line.text, line.timeMs, end, index, current, lyrics.rightToLeft, clock, size) { onSeek(line.timeMs) }
                 }
                 item(key = "credit") { Attribution(lyrics) }
             }
         }
     }
+}
+
+/** Lines come in and go out softly at the top and at the foot of the list. */
+private fun Modifier.softEdges() = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    drawRect(Brush.verticalGradient(0f to Color.Transparent, .09f to Color.Black, .88f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
 }
 
 @Composable

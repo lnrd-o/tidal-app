@@ -25,7 +25,16 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextOverflow
 import io.github.lnrdo.mytidal.R
 
 /** The look of the app: its design, light or dark, the top edge of the player, and the styles of the lyrics and of the spectrum. Each choice acts at once. */
@@ -40,9 +49,18 @@ fun LookPage(state: AppState, vm: MainViewModel, onMore: () -> Unit = {}) {
         item { SwitchRow(OpenTuneIcons.Contrast, stringResource(R.string.look_cover_edge), settings.coverEdge, { value -> vm.settings { it.copy(coverEdge = value) } }, stringResource(R.string.look_cover_edge_text)) }
         item { SwitchRow(OpenTuneIcons.Tune, stringResource(R.string.settings_adapt_color), settings.adaptColor, { value -> vm.settings { it.copy(adaptColor = value) } }, stringResource(R.string.settings_adapt_color_text)) }
         item { SectionTitle(stringResource(R.string.look_section_lyrics)) }
-        item { Picks(LyricStyle.entries.map { it.id to it.nameRes }, settings.lyricStyle, LyricStyle.of(settings.lyricStyle).hintRes) { id -> vm.settings { it.copy(lyricStyle = id) } } }
+        item(key = "lyric-styles") {
+            StylePicker(LyricStyle.entries, LyricStyle.of(settings.lyricStyle), { it.nameRes }, { it.hintRes }, height = 104.dp, { style -> vm.settings { it.copy(lyricStyle = style.id) } }) { style, on ->
+                LyricPreview(style, on, Modifier.fillMaxSize().padding(horizontal = 12.dp))
+            }
+        }
+        item { Picks(listOf("0" to R.string.lyric_size_normal, "1" to R.string.lyric_size_large, "2" to R.string.lyric_size_huge), settings.lyricSize.toString()) { id -> vm.settings { it.copy(lyricSize = id.toInt()) } } }
         item { SectionTitle(stringResource(R.string.look_section_spectrum)) }
-        item { Picks(SpectrumStyle.entries.map { it.id to it.nameRes }, settings.spectrumStyle, SpectrumStyle.of(settings.spectrumStyle).hintRes) { id -> vm.settings { it.copy(spectrumStyle = id) } } }
+        item(key = "spectrum-styles") {
+            StylePicker(SpectrumStyle.entries, SpectrumStyle.of(settings.spectrumStyle), { it.nameRes }, { it.hintRes }, height = 96.dp, { style -> vm.settings { it.copy(spectrumStyle = style.id) } }) { style, on ->
+                SpectrumPreview(style, on, MaterialTheme.colorScheme.onSurface, Modifier.fillMaxSize().padding(10.dp))
+            }
+        }
         item { Text(stringResource(R.string.look_spectrum_tap), Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item { SettingRow(OpenTuneIcons.MoreHoriz, stringResource(R.string.look_more), stringResource(R.string.look_more_text), onMore, trailing = { Icon(OpenTuneIcons.ChevronRight, null) }) }
     }
@@ -87,9 +105,50 @@ private fun DrawScope.drawDesign(design: AppDesign, ink: Color, frame: Color, ed
                 block(.1f, .64f, .5f, .035f, .8f, .02f); block(.1f, .7f, .3f, .025f, .4f, .02f); block(.1f, .775f, .8f, .018f, .5f, .02f)
                 drawCircle(ink.copy(alpha = .9f), w * .09f, Offset(w * .5f, h * .89f))
             }
+            AppDesign.Cards -> {
+                block(.07f, .05f, .86f, .42f, .3f, .08f); block(.07f, .5f, .86f, .11f, .16f, .06f); block(.14f, .54f, .45f, .03f, .8f, .02f)
+                block(.07f, .64f, .86f, .15f, .16f, .06f); drawCircle(ink.copy(alpha = .9f), w * .065f, Offset(w * .5f, h * .735f))
+                block(.07f, .82f, .41f, .12f, .16f, .06f); block(.52f, .82f, .41f, .12f, .16f, .06f)
+            }
+            AppDesign.Glass -> {
+                drawRect(Brush.verticalGradient(listOf(ink.copy(alpha = .22f), ink.copy(alpha = .08f))))
+                block(.16f, .08f, .68f, .42f, .34f, .08f); block(.07f, .57f, .86f, .38f, .2f, .09f)
+                block(.15f, .62f, .48f, .035f, .8f, .02f); block(.15f, .71f, .7f, .018f, .5f, .02f); drawCircle(ink.copy(alpha = .9f), w * .08f, Offset(w * .5f, h * .84f))
+            }
+            AppDesign.Immersive -> {
+                drawRect(ink.copy(alpha = .32f)); drawCircle(ink.copy(alpha = .14f), w * .3f, Offset(w * .5f, h * .4f))
+                block(.1f, .78f, .5f, .035f, .9f, .02f); block(.1f, .86f, .8f, .018f, .6f, .02f)
+            }
+            AppDesign.Compact -> {
+                block(.07f, .05f, .24f, .15f, .34f, .05f); block(.36f, .085f, .45f, .035f, .8f, .02f); block(.36f, .14f, .3f, .025f, .4f, .02f)
+                block(.07f, .24f, .86f, .3f, .14f, .07f); for (i in 0..2) block(.13f, .29f + i * .075f, .6f - i * .1f, .04f, if (i == 1) .85f else .35f, .02f)
+                block(.07f, .57f, .86f, .2f, .14f, .07f); for (i in 0..1) block(.13f, .61f + i * .07f, .5f, .03f, .4f, .02f)
+                block(.07f, .81f, .86f, .018f, .5f, .02f); drawCircle(ink.copy(alpha = .9f), w * .065f, Offset(w * .5f, h * .9f))
+            }
         }
     }
     drawRoundRect(frame, Offset(edge / 2, edge / 2), Size(w - edge, h - edge), corner, style = Stroke(edge))
+}
+
+/** The styles as a strip of small pictures of what they do. Only the chosen one moves. */
+@Composable
+private fun <T : Enum<T>> StylePicker(styles: List<T>, selected: T, name: (T) -> Int, hint: (T) -> Int, height: Dp, onSelect: (T) -> Unit, picture: @Composable (T, Boolean) -> Unit) {
+    val list = rememberLazyListState((selected.ordinal - 1).coerceAtLeast(0))
+    Column {
+        LazyRow(Modifier.fillMaxWidth(), list, contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(styles, key = { it.name }) { style ->
+                val on = style == selected
+                Column(Modifier.width(168.dp).selectable(on, role = Role.RadioButton) { onSelect(style) }) {
+                    // The picture says nothing that the name under it does not.
+                    Box(Modifier.fillMaxWidth().height(height).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f))
+                        .border(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium).clearAndSetSemantics { }) { picture(style, on) }
+                    Text(stringResource(name(style)), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Text(stringResource(hint(selected)), Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** One choice of several, as chips, with what the chosen one does under them. */

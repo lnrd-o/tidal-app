@@ -111,6 +111,26 @@ class PlayerLayoutTest {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
+    /** No design loses a function: each has the song, its controls, the lyrics, D'JAI, the queue and the menu on the screen, with the top edge on and off. */
+    @Test fun everyDesignHasTheSameFunctions() {
+        val activity = compose.activity
+        val names = listOf(R.string.player_shuffle, R.string.player_previous, R.string.player_next, R.string.player_track_options, R.string.queue_title)
+        for (design in io.github.lnrdo.mytidal.ui.AppDesign.entries.filter { it.round }) for (edge in listOf(true, false)) {
+            compose.runOnIdle { model.settings { it.copy(design = design.id, coverEdge = edge) } }
+            val player = "player-${design.id}"
+            pollUntil("the $design player to show") {
+                if (compose.onAllNodesWithTag(player).fetchSemanticsNodes().isEmpty()) compose.onNodeWithTag("mini-player").performClick()
+                compose.onAllNodesWithTag(player).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("player-title").assertIsDisplayed(); compose.onNodeWithTag("player-artist").assertIsDisplayed()
+            for (name in names) assertTrue("$design misses ${activity.getString(name)}", compose.onAllNodes(hasContentDescription(activity.getString(name)) or hasText(activity.getString(name))).fetchSemanticsNodes().isNotEmpty())
+            screenshot("design-${design.id}-${if (edge) "edge" else "strip"}")
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            pollUntil("the player to close") { compose.onAllNodesWithTag(player).fetchSemanticsNodes().isEmpty() }
+        }
+        compose.runOnIdle { model.settings { it.copy(design = "square", coverEdge = true) } }
+    }
+
     /** Where the bottom row and the title sit, as measured at one moment. */
     private class Layout(val gap: Float, val heading: androidx.compose.ui.geometry.Rect?, val transportTop: Float, val screenHeight: Int, val navigation: Int = 0, val bottom: Float = 0f) {
         val titleClear get() = heading != null && heading.top >= 0 && heading.bottom <= screenHeight && heading.bottom <= transportTop

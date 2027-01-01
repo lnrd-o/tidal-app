@@ -53,6 +53,8 @@ data class Settings(
     val djRevalidate: Boolean = true,
     /** The look of the app, of the lyrics and of the spectrum, by id. */
     val lyricStyle: String = "classic",
+    /** The size of the line that sings: 0 normal, 1 large, 2 huge. */
+    val lyricSize: Int = 0,
     val spectrumStyle: String = "blocks",
     /** The design of the app, by id: square, or one of the round ones with its own player. */
     val design: String = "square",
@@ -174,7 +176,7 @@ class AppSettings(context: Context) {
         imageAngle = preferences.getInt("imageAngle", 0).coerceIn(0, 90), imageShape = preferences.getString("imageShape", "circle") ?: "circle",
         imageDuotone = preferences.getBoolean("imageDuotone", true), imageShadow = preferences.getInt("imageShadow", 0xFF0A0A0A.toInt()),
         imageLight = preferences.getInt("imageLight", 0xFFF2F2F2.toInt()), djAccelerator = preferences.getString("djAccelerator", "AUTO") ?: "AUTO",
-        lyricStyle = preferences.getString("lyricStyle", "classic") ?: "classic", spectrumStyle = preferences.getString("spectrumStyle", "blocks") ?: "blocks", showDjData = preferences.getBoolean("showDjData", true), djPulse = preferences.getBoolean("djPulse", true), onlineData = preferences.getInt("onlineData", 1).coerceIn(0, 2),
+        lyricStyle = preferences.getString("lyricStyle", "classic") ?: "classic", lyricSize = preferences.getInt("lyricSize", 0).coerceIn(0, 2), spectrumStyle = preferences.getString("spectrumStyle", "blocks") ?: "blocks", showDjData = preferences.getBoolean("showDjData", true), djPulse = preferences.getBoolean("djPulse", true), onlineData = preferences.getInt("onlineData", 1).coerceIn(0, 2),
         elzarTapeType = preferences.getInt("elzarTapeType", 0).coerceIn(0, 3), elzarVinylCondition = preferences.getInt("elzarVinylCondition", 1).coerceIn(0, 2),
         elzarVinylFast = preferences.getBoolean("elzarVinylFast", false), elzarConsole = preferences.getInt("elzarConsole", 0).coerceIn(0, 100),
         elzarTube = preferences.getInt("elzarTube", 0).coerceIn(0, 100), elzarAir = preferences.getInt("elzarAir", 0).coerceIn(0, 100),
@@ -200,7 +202,7 @@ class AppSettings(context: Context) {
             .putBoolean("djGroove", next.djGroove).putBoolean("djArc", next.djArc).putInt("djMinMatch", next.djMinMatch).putInt("djListenAhead", next.djListenAhead).putBoolean("djRevalidate", next.djRevalidate).putBoolean("djBeatFirst", next.djBeatFirst).putBoolean("djFastAnalysis", next.djFastAnalysis).putInt("djWorkers", next.djWorkers).putBoolean("djNeural", next.djNeural).putBoolean("djGenreAi", next.djGenreAi).putBoolean("djGenreGpu", next.djGenreGpu).putBoolean("djLoadOverlay", next.djLoadOverlay).putString("djProfile", next.djProfile)
             .putString("videoQuality", next.videoQuality).putInt("stemsCacheMb", next.stemsCacheMb).putString("stemsChoice", next.stemsModel).putBoolean("stemsNpu", next.stemsNpu).putBoolean("stemsFast", next.stemsFast).putBoolean("stemsPauses", next.stemsCool).putBoolean("stemsOn", next.stemsOn).putString("stemsMix", next.stemsMix).putInt("stemsPower", next.stemsPower).putString("spatialMode", next.spatialMode).putInt("spatialLayout", next.spatialLayout).putBoolean("spatialSystem", next.spatialSystem).putString("imageStyle", next.imageStyle).putInt("imageCell", next.imageCell).putFloat("imageContrast", next.imageContrast).putInt("imageBrightness", next.imageBrightness)
             .putInt("imageAngle", next.imageAngle).putString("imageShape", next.imageShape).putBoolean("imageDuotone", next.imageDuotone).putInt("imageShadow", next.imageShadow)
-            .putInt("imageLight", next.imageLight).putString("design", next.design).remove("rounded").remove("playerV2").putString("appearance", next.appearance).putString("djAccelerator", next.djAccelerator).remove("appTheme").putString("lyricStyle", next.lyricStyle).putString("spectrumStyle", next.spectrumStyle).putBoolean("showDjData", next.showDjData).putBoolean("djPulse", next.djPulse).putInt("onlineData", next.onlineData)
+            .putInt("imageLight", next.imageLight).putString("design", next.design).remove("rounded").remove("playerV2").putString("appearance", next.appearance).putString("djAccelerator", next.djAccelerator).remove("appTheme").putString("lyricStyle", next.lyricStyle).putInt("lyricSize", next.lyricSize).putString("spectrumStyle", next.spectrumStyle).putBoolean("showDjData", next.showDjData).putBoolean("djPulse", next.djPulse).putInt("onlineData", next.onlineData)
             .putInt("elzarTapeType", next.elzarTapeType).putInt("elzarVinylCondition", next.elzarVinylCondition).putBoolean("elzarVinylFast", next.elzarVinylFast)
             .putInt("elzarConsole", next.elzarConsole).putInt("elzarTube", next.elzarTube).putInt("elzarAir", next.elzarAir).putInt("elzarClip", next.elzarClip)
             .putBoolean("elzarMidSide", next.elzarMidSide).putInt("elzarVoice", next.elzarVoice).putString("elzarVoiceValues", next.elzarVoiceValues.joinToString(",")).putBoolean("elzarBypass", next.elzarBypass)

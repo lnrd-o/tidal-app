@@ -12,7 +12,15 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import io.github.lnrdo.mytidal.R
+import io.github.lnrdo.mytidal.core.VisualShow
+import io.github.lnrdo.mytidal.core.VisualShow.Need
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -21,14 +29,24 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /** The ways to draw the sound. [id] is what the settings keep. [axis] says whether the frequency axis under the picture means something for it. All of them use the one accent colour. */
-enum class SpectrumStyle(val id: String, @StringRes val nameRes: Int, @StringRes val hintRes: Int, val axis: Boolean = false) {
+enum class SpectrumStyle(val id: String, @StringRes val nameRes: Int, @StringRes val hintRes: Int, val axis: Boolean = false, val need: Need = Need.NOTHING) {
     Blocks("blocks", R.string.spectrum_blocks, R.string.spectrum_blocks_text, axis = true),
     PeakHold("peakhold", R.string.spectrum_peakhold, R.string.spectrum_peakhold_text, axis = true),
     Bars("bars", R.string.spectrum_bars, R.string.spectrum_bars_text, axis = true),
     Wave("wave", R.string.spectrum_wave, R.string.spectrum_wave_text, axis = true),
     Scope("scope", R.string.spectrum_scope, R.string.spectrum_scope_text),
     Flower("flower", R.string.spectrum_flower, R.string.spectrum_flower_text),
-    Dots("dots", R.string.spectrum_dots, R.string.spectrum_dots_text, axis = true);
+    Dots("dots", R.string.spectrum_dots, R.string.spectrum_dots_text, axis = true),
+    Ring("ring", R.string.spectrum_ring, R.string.spectrum_ring_text),
+    Mountains("mountains", R.string.spectrum_mountains, R.string.spectrum_mountains_text, need = Need.HISTORY),
+    Particles("particles", R.string.spectrum_particles, R.string.spectrum_particles_text, need = Need.SPARKS),
+    Ribbon("ribbon", R.string.spectrum_ribbon, R.string.spectrum_ribbon_text),
+    Tunnel("tunnel", R.string.spectrum_tunnel, R.string.spectrum_tunnel_text, need = Need.TUNNEL),
+    Waterfall("waterfall", R.string.spectrum_waterfall, R.string.spectrum_waterfall_text, axis = true, need = Need.HISTORY),
+    Needles("needles", R.string.spectrum_needles, R.string.spectrum_needles_text, need = Need.NEEDLES),
+    Mirror("mirror", R.string.spectrum_mirror, R.string.spectrum_mirror_text),
+    Constellation("constellation", R.string.spectrum_constellation, R.string.spectrum_constellation_text),
+    Liquid("liquid", R.string.spectrum_liquid, R.string.spectrum_liquid_text);
 
     /** Drawn as the grid of blocks of the analyzer, not as a picture of its own. */
     val blocky: Boolean get() = this == Blocks || this == PeakHold
@@ -46,15 +64,19 @@ class VisualData(val columns: Int, val shown: FloatArray, val peaks: FloatArray)
     val wave = FloatArray(WAVE_SIZE)
     /** Kept from frame to frame, so that drawing makes no new paths. */
     val paths = Array(3) { Path() }
+    val show = VisualShow(columns)
+    /** Room to work in, for the styles that place things. */
+    val scratchX = FloatArray(32); val scratchY = FloatArray(32); val scratchR = FloatArray(32)
     var time = 0f
     var bass = 0f
 
-    fun step(dt: Float) {
+    fun step(dt: Float, need: Need = Need.NOTHING) {
         time += dt
         val to = max(1, (columns * .12f).toInt())
         var sum = 0f
         for (i in 0 until to) sum += shown[i]
         bass = sum / to
+        show.step(shown, bass, dt, need)
     }
 }
 
@@ -67,6 +89,16 @@ fun DrawScope.drawVisual(style: SpectrumStyle, data: VisualData, color: Color, g
         SpectrumStyle.Scope -> scope(data, color)
         SpectrumStyle.Flower -> flower(data, color)
         SpectrumStyle.Dots -> dots(data, color, grounded)
+        SpectrumStyle.Ring -> ring(data, color)
+        SpectrumStyle.Mountains -> mountains(data, color)
+        SpectrumStyle.Particles -> particles(data, color)
+        SpectrumStyle.Ribbon -> ribbon(data, color)
+        SpectrumStyle.Tunnel -> tunnel(data, color)
+        SpectrumStyle.Waterfall -> waterfall(data, color)
+        SpectrumStyle.Needles -> needles(data, color)
+        SpectrumStyle.Mirror -> mirror(data, color)
+        SpectrumStyle.Constellation -> constellation(data, color)
+        SpectrumStyle.Liquid -> liquid(data, color)
     }
 }
 
@@ -86,7 +118,7 @@ private fun DrawScope.bars(d: VisualData, color: Color, grounded: Boolean) {
 }
 
 /** A smooth line through [count] points, made of quadratic curves between their middles. */
-private fun smoothPath(path: Path, count: Int, x: (Int) -> Float, y: (Int) -> Float): Path {
+internal fun smoothPath(path: Path, count: Int, x: (Int) -> Float, y: (Int) -> Float): Path {
     path.reset()
     path.moveTo(x(0), y(0))
     for (i in 1 until count) path.quadraticTo(x(i - 1), y(i - 1), (x(i - 1) + x(i)) / 2f, (y(i - 1) + y(i)) / 2f)
@@ -122,6 +154,7 @@ private fun DrawScope.flower(d: VisualData, color: Color) {
         val path = d.paths[layer]
         path.reset()
         val steps = 96
+        var lastX = 0f; var lastY = 0f
         for (s in 0..steps) {
             val a = 2f * PI.toFloat() * s / steps
             val e = d.shown[(abs(s - steps / 2) * (d.columns - 1)) / (steps / 2)]
@@ -129,10 +162,13 @@ private fun DrawScope.flower(d: VisualData, color: Color) {
             val r = side * (.3f + e * .7f) * petal * (1f - layer * .35f) * (1f + d.bass * .12f)
             val ang = a + d.time * (.25f - layer * .5f)
             val x = c.x + cos(ang) * r; val y = c.y + sin(ang) * r
-            if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            // Curves between the middles of the points: the petals have no corners.
+            if (s == 0) path.moveTo(x, y) else path.quadraticTo(lastX, lastY, (lastX + x) / 2f, (lastY + y) / 2f)
+            lastX = x; lastY = y
         }
+        path.lineTo(lastX, lastY)
         path.close()
-        drawPath(path, color.copy(alpha = .16f))
+        drawPath(path, Brush.radialGradient(listOf(color.copy(alpha = .38f), color.copy(alpha = .06f)), c, side))
         drawPath(path, color.copy(alpha = if (layer == 0) .95f else .6f), style = Stroke(1.5f.dp.toPx(), join = StrokeJoin.Round))
     }
 }
@@ -150,4 +186,61 @@ private fun DrawScope.dots(d: VisualData, color: Color, grounded: Boolean) {
         }
         drawCircle(color.copy(alpha = .15f), r * .6f, Offset(x, mid))
     }
+}
+
+/** The red of the block that holds the highest level of each column. */
+private val PeakRed = Color(0xFFE5484D)
+
+/** The grid of blocks of the analyzer. [held] is the highest level of each column in the last seconds, for the style that keeps it in red. */
+internal fun DrawScope.drawBlocks(shown: FloatArray, peaks: FloatArray, held: FloatArray?, rows: Int, color: Color) {
+    val columns = shown.size
+    val pitch = size.width / columns
+    val gap = (pitch * .16f).coerceAtLeast(1f)
+    val cell = pitch - gap
+    val rowPitch = size.height / rows
+    val dim = color.copy(alpha = .07f)
+    for (column in 0 until columns) {
+        val lit = (shown[column] * rows).roundToInt()
+        val peak = (peaks[column] * rows).roundToInt().coerceAtMost(rows) - 1
+        val top = if (held != null) (held[column] * rows).roundToInt().coerceAtMost(rows) - 1 else -1
+        val x = column * pitch + gap / 2
+        for (row in 0 until rows) {
+            val y = size.height - (row + 1) * rowPitch + gap / 2
+            // The foot of a column is a shade darker than its head.
+            drawRect(when { row == top && top >= lit -> PeakRed; row < lit -> color.copy(alpha = .62f + .38f * (row + 1) / rows); row == peak && peak >= lit -> color.copy(alpha = .55f); else -> dim }, Offset(x, y), Size(cell, rowPitch - gap))
+        }
+    }
+}
+
+/** A made-up song drawn in [style], to show what it does. Only the one that is [playing] moves; the others are a picture of a moment of it. */
+@Composable
+fun SpectrumPreview(style: SpectrumStyle, playing: Boolean, color: Color, modifier: Modifier = Modifier) {
+    val columns = 20
+    val data = remember(style) { VisualData(columns, FloatArray(columns), FloatArray(columns)).also { song -> repeat(70) { song.pretend(1f / 30, style.need) } } }
+    var frame by remember { mutableIntStateOf(0) }
+    val still = LocalStill.current
+    LaunchedEffect(playing, still, style) {
+        var last = 0L
+        while (playing && !still) {
+            // Thirty pictures a second are enough for a small one.
+            delay(20)
+            withFrameNanos { now -> data.pretend(if (last == 0L) .016f else ((now - last) / 1e9f).coerceAtMost(.1f), style.need); last = now; frame++ }
+        }
+    }
+    Canvas(modifier.clipToBounds()) { frame; if (style.blocky) drawBlocks(data.shown, data.peaks, if (style == SpectrumStyle.PeakHold) data.peaks else null, 12, color) else drawVisual(style, data, color) }
+}
+
+/** The next moment of the made-up song: two kicks a second, and melodies that come and go. */
+private fun VisualData.pretend(dt: Float, need: Need) {
+    val t = time + dt
+    val kick = (1f - (t * 2f) % 1f).let { it * it * it }
+    for (i in 0 until columns) {
+        val u = i / (columns - 1f)
+        val tune = .5f + .5f * sin(t * (1.3f + u * 3.1f) + i * 1.7f) * sin(t * .9f + i * .6f)
+        val level = (kick * (1f - u * 3.2f).coerceAtLeast(0f) * .75f + tune * (.62f - .34f * u) + .06f).coerceIn(0f, 1f)
+        shown[i] = if (level > shown[i]) level else max(level, shown[i] - dt * 1.4f)
+        peaks[i] = max(shown[i], peaks[i] - dt * .35f)
+    }
+    for (i in wave.indices) wave[i] = .6f * sin(i * .05f + t * 5f) * (.5f + .5f * kick) + .25f * sin(i * .13f + t * 9f)
+    step(dt, need)
 }

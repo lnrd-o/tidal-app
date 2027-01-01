@@ -16,7 +16,11 @@ import io.github.lnrdo.mytidal.R
 /** The designs of the app. Each has its own player; [round] ones share the round corners, the glass and the colours of the cover. */
 enum class AppDesign(val id: String, @StringRes val nameRes: Int, @StringRes val hintRes: Int) {
     Square("square", R.string.look_classic, R.string.look_classic_text),
-    Rounded("rounded", R.string.look_rounded, R.string.look_rounded_text);
+    Rounded("rounded", R.string.look_rounded, R.string.look_rounded_text),
+    Cards("cards", R.string.look_cards, R.string.look_cards_text),
+    Glass("glass", R.string.look_glass, R.string.look_glass_text),
+    Immersive("immersive", R.string.look_immersive, R.string.look_immersive_text),
+    Compact("compact", R.string.look_compact, R.string.look_compact_text);
 
     val round get() = this != Square
 

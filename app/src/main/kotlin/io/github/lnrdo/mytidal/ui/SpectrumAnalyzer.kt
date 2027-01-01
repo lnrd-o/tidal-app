@@ -103,7 +103,7 @@ fun SpectrumAnalyzer(
         var last = 0L
         while (isActive) {
             // Paused and everything has come to rest: no frames are asked for until the music goes on.
-            if (!playingNow && shown.all { it <= 0f } && peaks.all { it <= 0f } && (styleNow != SpectrumStyle.PeakHold || window.highest.all { it <= 0f })) {
+            if (!playingNow && shown.all { it <= 0f } && peaks.all { it <= 0f } && (styleNow != SpectrumStyle.PeakHold || window.highest.all { it <= 0f }) && (styleNow.blocky || data.show.atRest(styleNow.need))) {
                 last = 0L
                 delay(100)
                 continue
@@ -116,7 +116,7 @@ fun SpectrumAnalyzer(
                 // The speeds are per second, so the picture moves alike at any rate.
                 val steps = dt * 60f
                 val rise = 1f - .4f.pow(steps)
-                if (!styleNow.blocky) data.step(dt)
+                if (!styleNow.blocky) data.step(dt, styleNow.need)
                 for (i in 0 until columns) {
                     val t = target[i]
                     shown[i] = if (t > shown[i]) shown[i] + (t - shown[i]) * rise else shown[i] - minOf(shown[i] - t, .018f * steps)
@@ -133,22 +133,7 @@ fun SpectrumAnalyzer(
             Canvas((if (fill) Modifier.weight(1f).fillMaxHeight() else Modifier.weight(1f).aspectRatio(columns / rows.toFloat())).graphicsLayer().testTag("spectrum")) {
                 frame // Reading the frame here redraws the canvas on each frame without recomposing anything.
                 if (!style.blocky) { drawVisual(style, data, color, grounded); return@Canvas }
-                val pitch = size.width / columns
-                val gap = (pitch * .16f).coerceAtLeast(1f)
-                val cell = pitch - gap
-                val rowPitch = size.height / rows
-                val dim = color.copy(alpha = .07f)
-                for (column in 0 until columns) {
-                    val lit = (shown[column] * rows).roundToInt()
-                    val peak = (peaks[column] * rows).roundToInt().coerceAtMost(rows) - 1
-                    // The peak-hold style keeps the highest level of the last 3 seconds as a red block.
-                    val held = if (style == SpectrumStyle.PeakHold) (window.highest[column] * rows).roundToInt().coerceAtMost(rows) - 1 else -1
-                    val x = column * pitch + gap / 2
-                    for (row in 0 until rows) {
-                        val y = size.height - (row + 1) * rowPitch + gap / 2
-                        drawRect(when { row == held && held >= lit -> PeakRed; row < lit -> color; row == peak && peak >= lit -> color.copy(alpha = .55f); else -> dim }, Offset(x, y), Size(cell, rowPitch - gap))
-                    }
-                }
+                drawBlocks(shown, peaks, if (style == SpectrumStyle.PeakHold) window.highest else null, rows, color)
             }
         }
         // The frequency axis: each label sits where its frequency falls on the logarithmic scale of the columns.
@@ -176,9 +161,6 @@ private fun DecibelScale(color: Color, modifier: Modifier) {
         }
     }
 }
-
-/** The red of the block that holds the highest level of each column. */
-private val PeakRed = Color(0xFFE5484D)
 
 /** The highest refresh rate of the screen, in pictures a second. */
 @Composable

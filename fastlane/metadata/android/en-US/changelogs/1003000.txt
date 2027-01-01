@@ -1,0 +1,2 @@
+- Four designs, each with a player of its own: Cards, with each part in a round card; Glass, with one pane over the blurred cover; Immersive, with the cover or the lyrics on the whole screen and controls that leave after a moment; and Compact, with the lyrics and the queue always in view. The top edge, light and dark, landscape and tablets work in all of them. With a screen reader the controls of Immersive stay.
+- Five lyric styles: Poster, Wave, Cascade, Echo and 3D.

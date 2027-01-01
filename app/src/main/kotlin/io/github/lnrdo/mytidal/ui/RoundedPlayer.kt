@@ -157,12 +157,15 @@ private fun RoundedPlayerBody(
         val window = (LocalView.current.parent as DialogWindowProvider).window
         val darkTheme = LocalAppTheme.current.dark
         val screen = androidx.compose.ui.platform.LocalConfiguration.current
-        val blackTop = !state.settings.coverEdge && !lyrics && screen.screenHeightDp > screen.screenWidthDp && screen.smallestScreenWidthDp < 600
+        val design = LocalDesign.current
+        val rounded = design == AppDesign.Rounded || design == AppDesign.Square
+        val blackTop = !state.settings.coverEdge && !rounded || !state.settings.coverEdge && !lyrics && screen.screenHeightDp > screen.screenWidthDp && screen.smallestScreenWidthDp < 600
         LaunchedEffect(darkTheme, blackTop) {
             withFrameNanos { }
             WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = !darkTheme && !blackTop; isAppearanceLightNavigationBars = !darkTheme }
         }
-        Box(Modifier.fillMaxSize().appEffect().background(Base).testTag("player-rounded").pointerInput(Unit) {
+        val busy = menu || timer || path || storyShare || spectrum || djSheet || stemsOpen || spatialOpen
+        Box(Modifier.fillMaxSize().appEffect().background(Base).testTag(if (rounded) "player-rounded" else "player-${design.id}").pointerInput(Unit) {
             var total = 0f
             detectVerticalDragGestures(onDragStart = { total = 0f }, onDragEnd = {
                 if (total < -110f) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onQueue() } else if (total > 150f) onClose()
@@ -177,6 +180,24 @@ private fun RoundedPlayerBody(
                 // keeps the controls to a comfortable measure in its middle.
                 val scale = minOf((maxHeight / 820.dp).coerceIn(.88f, 1.25f), (minOf(maxWidth, maxHeight) / 412.dp).coerceIn(.9f, 1.25f))
                 val side = (maxWidth * .07f).coerceIn(20.dp, 56.dp)
+                if (!rounded) {
+                    val room = PlayerRoom(maxWidth, maxHeight)
+                    val parts = PlayerParts(state, vm, track, accent, scale, side, lyrics, { lyrics = it }, onQueue, { djSheet = true }, onCredits, { path = true }, busy,
+                        title = { TitleRow(track, saved, { vm.favorite(track) }, { menu = true }, onAlbum, onArtist) },
+                        now = { NowLine(state, { lyrics = true }, { djSheet = true }, onQueue) },
+                        seek = { Column { RoundSeek(vm, track.id, state.playback.duration, state.playback.quality, cues, accent, state.settings.spatialMode != "off") { path = true } } },
+                        transport = { Transport(state, vm) },
+                        tools = { Tools(state, lyrics, { lyrics = !lyrics }, { djSheet = true }, onQueue) { path = true } })
+                    CompositionLocalProvider(LocalBackdrop provides null, LocalSoftBehind provides true, LocalPlayerScale provides scale) {
+                        when (design) {
+                            AppDesign.Cards -> CardsPlayer(parts, room)
+                            AppDesign.Glass -> GlassPlayer(parts, room)
+                            AppDesign.Immersive -> ImmersivePlayer(parts, room)
+                            else -> CompactPlayer(parts, room)
+                        }
+                    }
+                    return@BoxWithConstraints
+                }
                 val measure = if (tablet) 560.dp else 620.dp
                 // The controls take about this much height; the cover takes what is left, up to a square as wide as the screen.
                 val controlsHeight = 380.dp * scale
@@ -304,8 +325,8 @@ private fun ColumnScope.Gap(floor: Dp, share: Float) {
 /** The cover, with its gestures and with D'JAI's countdown in its corner. With [fade] its lower part melts into the screen. */
 @UnstableApi
 @Composable
-private fun Cover(state: AppState, vm: MainViewModel, track: Track, accent: Color, modifier: Modifier, fade: Boolean, onCredits: (Track) -> Unit,
-    animate: Boolean = true) {
+internal fun Cover(state: AppState, vm: MainViewModel, track: Track, accent: Color, modifier: Modifier, fade: Boolean, onCredits: (Track) -> Unit,
+    animate: Boolean = true, small: Boolean = false) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var heart by remember { mutableIntStateOf(0) }
@@ -313,8 +334,8 @@ private fun Cover(state: AppState, vm: MainViewModel, track: Track, accent: Colo
     val shift = remember { androidx.compose.animation.core.Animatable(0f) }
     val scope = rememberCoroutineScope()
     val hasNext = state.playback.nextIndex >= 0
-    val animated = CoverVisual.mode != CoverVisual.COVER
-    Box(modifier.twoFingerTap { CoverVisual.next(); haptic.performHapticFeedback(HapticFeedbackType.LongPress) }.pointerInput(track.id, animated) {
+    val animated = CoverVisual.mode != CoverVisual.COVER && !small
+    Box(modifier.twoFingerTap { if (!small) CoverVisual.next(); haptic.performHapticFeedback(HapticFeedbackType.LongPress) }.pointerInput(track.id, animated) {
         // With the animation on the cover, a tap goes to the next one.
         detectTapGestures(onTap = if (!animated) null else { _ -> vm.settings { it.copy(spectrumStyle = SpectrumStyle.of(it.spectrumStyle).next().id) } }, onDoubleTap = { vm.favorite(track); heart++; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
             onLongPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onCredits(track) })
@@ -344,12 +365,13 @@ private fun Cover(state: AppState, vm: MainViewModel, track: Track, accent: Colo
                     rotationZ = shift.value / 220f
                 }, contentScale = ContentScale.Crop)
         }
-        CoverShade(Modifier.fillMaxSize())
+        if (!small) CoverShade(Modifier.fillMaxSize())
         }
-        if (animate) CoverAnimation(state, accent, Modifier.fillMaxSize())
+        if (animate && !small) CoverAnimation(state, accent, Modifier.fillMaxSize())
         Box(Modifier.align(Alignment.Center)) { HeartBurstRound(heart) }
-        Box(Modifier.align(Alignment.BottomEnd).padding(bottom = if (fade) 96.dp else 0.dp)) { TransitionCountdown() }
-        if (state.settings.djLoadOverlay) Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 24.dp)) { LoadOverlay() }
+        // A small cover has no room for what is written over it.
+        if (!small) Box(Modifier.align(Alignment.BottomEnd).padding(bottom = if (fade) 96.dp else 0.dp)) { TransitionCountdown() }
+        if (state.settings.djLoadOverlay && !small) Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 24.dp)) { LoadOverlay() }
     }
 }
 
@@ -417,7 +439,7 @@ private fun TitleRow(track: Track, saved: Boolean, onSave: () -> Unit, onMore: (
 }
 
 @Composable
-private fun GlassCircle(icon: ImageVector, description: String, size: Dp, onClick: () -> Unit) {
+internal fun GlassCircle(icon: ImageVector, description: String, size: Dp, onClick: () -> Unit) {
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     val squeeze by animateFloatAsState(if (pressed) .9f else 1f, spring(dampingRatio = .5f, stiffness = 700f), label = "glass-press")
@@ -597,7 +619,7 @@ private fun ToolButton(icon: ImageVector, description: String, on: Boolean, onCl
 
 /** The name of where the sound goes now: a USB converter, Bluetooth headphones, wired headphones or the device. It follows devices that come and go. */
 @Composable
-private fun rememberOutputName(): String {
+internal fun rememberOutputName(): String {
     val context = LocalContext.current
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     var devices by remember { mutableStateOf(audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()) }

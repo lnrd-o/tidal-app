@@ -4,6 +4,22 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.3.0] - 2027-01-01
+
+### Added
+
+- Four designs, each with a player of its own: Cards, with each part in a round card; Glass, with one pane over the blurred cover; Immersive, with the cover or the lyrics on the whole screen and controls that leave after a moment; and Compact, with the lyrics and the queue always in view. The top edge, light and dark, landscape and tablets work in all of them. With a screen reader the controls of Immersive stay.
+- Five lyric styles: Poster, Wave, Cascade, Echo and 3D.
+- Ten spectrums: Ring, Mountains, Particles, Ribbon, Tunnel, Waterfall, Needles, Mirror, Constellation and Liquid.
+- The line that sings is larger, from 32 to 44 sp by the width of the screen, and it can be made Large or Huge.
+- Three dots count down the long waits between lines.
+- The styles of the lyrics and of the spectrum are chosen from small pictures of what they do. Only the chosen one moves.
+
+### Changed
+
+- The seven lyric styles are drawn again, letter by letter or word by word. The lyrics only say when a line starts, so the time of each word is an estimate from its syllables and may not match the voice exactly.
+- Lines that are not sung are easier to read, and the list fades softly at its top and foot.
+
 ## [1.2.8] - 2027-01-01
 
 ### Added

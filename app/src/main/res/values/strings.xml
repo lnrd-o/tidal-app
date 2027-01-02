@@ -1494,7 +1494,6 @@
     <string name="recipe_loop">Looped intro</string>
     <string name="recipe_tension">Tension and drop</string>
     <string name="recipe_echo">Echo out</string>
-    <string name="recipe_spin">Backspin</string>
     <string name="recipe_stems">Stem swap</string>
     <string name="recipe_blend">Soft blend</string>
     <string name="step_blend">The next song comes up</string>
@@ -1504,7 +1503,6 @@
     <string name="step_loop_out">This song loops %1$s beats</string>
     <string name="step_bass">The bass changes hands</string>
     <string name="step_echo">The last words ring on in an echo</string>
-    <string name="step_spin">This song is spun back</string>
     <string name="step_cut">The next song starts on the one</string>
     <string name="step_leave">This song leaves</string>
     <string name="step_voice_in">The next voice comes in</string>
@@ -1522,7 +1520,7 @@
     <string name="why_energy">energy</string>
     <string name="why_style">style</string>
     <string name="djcfg_recipes">More ways of mixing</string>
-    <string name="djcfg_recipes_text">D\'JAI picks for each pair of songs: filters over 8 or 16 bars, a looped intro, a loop that tightens into the drop, an echo, a backspin now and then. Off, it only swaps the bass or blends.</string>
+    <string name="djcfg_recipes_text">D\'JAI picks for each pair of songs: filters over 8 or 16 bars, a looped intro, a loop that tightens into the drop, or an echo. Off, it only swaps the bass or blends.</string>
     <string name="djcfg_voices">Keep voices apart</string>
     <string name="djcfg_voices_text">Mixes where the two songs do not sing at once, by their lyrics. When a song has stems, its voice and bass are faded on their own. No song is separated just for this.</string>
 </resources>

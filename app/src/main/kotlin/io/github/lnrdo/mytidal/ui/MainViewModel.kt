@@ -101,7 +101,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!app.settings.state.value.djai) { notify(app.getString(R.string.djai_analyze_needs_djai)); return }
         viewModelScope.launch {
             // A song whose cue points are kept was read to the end already: it is not read again.
-            if (cuesOf(track.id).isNotEmpty()) { notify(app.getString(R.string.djai_already, track.title)); return@launch }
+            if (cuesOf(track.id).isNotEmpty() && (!app.settings.state.value.djNeural || runCatching { app.beats.get(track.id) }.getOrNull()?.let { it.version >= io.github.lnrdo.mytidal.core.dj.SongBeats.VERSION } == true)) { notify(app.getString(R.string.djai_already, track.title)); return@launch }
             DjMix.preprocess.tryEmit(io.github.lnrdo.mytidal.playback.dj.PreprocessRequest(track.id, track.title, app.sources.unresolved(track), track.durationMs))
             notify(app.getString(R.string.djai_analyzing, track.title))
         }

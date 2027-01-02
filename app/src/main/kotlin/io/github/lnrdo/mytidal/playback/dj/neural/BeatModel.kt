@@ -43,6 +43,9 @@ data class BeatModelState(
 private val chipName: String
     get() = (if (android.os.Build.VERSION.SDK_INT >= 31) android.os.Build.SOC_MODEL else android.os.Build.HARDWARE).filter { it.isLetterOrDigit() }.ifBlank { "chip" }
 
+/** What the network found in a song: the beats that its peaks give, and its whole answer, from which [io.github.lnrdo.mytidal.core.dj.BarTracker] counts the bars. */
+class RhythmHeard(val beats: NeuralBeats, val beatCurve: FloatArray, val downCurve: FloatArray)
+
 object BeatModel {
     private const val TAG = "OpenTuneBeatModel"
     /** The code that [BeatModelState.error] holds when no accelerator could open the model. */
@@ -177,7 +180,7 @@ object BeatModel {
 
     /** The network's answers for a whole spectrogram, as two series of logits, one value per frame. */
     @Synchronized
-    fun logits(context: Context, wanted: Accelerator, spect: FloatArray, frames: Int): Pair<FloatArray, FloatArray>? {
+    fun logits(context: Context, wanted: Accelerator, spect: FloatArray, frames: Int, goOn: () -> Boolean = { true }): Pair<FloatArray, FloatArray>? {
         if (open(context, wanted) == null) return null
         val s = session ?: return null
         // The window of the model is read from its input.
@@ -186,6 +189,7 @@ object BeatModel {
         val beats = ArrayList<FloatArray>(); val downs = ArrayList<FloatArray>()
         var windowMs = 0L
         for (start in starts) {
+            if (!goOn()) return null
             val began = SystemClock.elapsedRealtime()
             val (b, d) = runWindow(s, BeatDecoder.window(spect, frames, start, window))
             windowMs = SystemClock.elapsedRealtime() - began
@@ -197,22 +201,22 @@ object BeatModel {
     }
 
     /**
-     * Finds the beats, bars and tempo of a whole song from its mono audio at [rate]. Returns null when the model cannot run. Songs go through one at a time:
+     * Finds the beats, bars and tempo of a whole song from its mono audio at [rate]. Returns null when the model cannot run, or when [goOn] says to stop. Songs go through one at a time:
      * a song's spectrogram and audio take tens of megabytes, and the accelerator runs one window after another anyway.
      */
     @Synchronized
-    fun analyze(context: Context, wanted: Accelerator, mono: FloatArray, rate: Int): NeuralBeats? {
+    fun analyze(context: Context, wanted: Accelerator, mono: FloatArray, rate: Int, goOn: () -> Boolean = { true }): RhythmHeard? {
         load(context)
         val began = SystemClock.elapsedRealtime()
         val audio = if (rate == LogMel.SAMPLE_RATE) mono else Resampler.resample(mono, rate, LogMel.SAMPLE_RATE)
         val (spect, frames) = logMel!!.compute(audio)
-        val (beat, down) = logits(context, wanted, spect, frames) ?: return null
+        val (beat, down) = logits(context, wanted, spect, frames, goOn) ?: return null
         val result = BeatDecoder.decode(beat, down)
         val took = SystemClock.elapsedRealtime() - began
         mutableState.value = mutableState.value.copy(lastSongMs = took, lastSongSeconds = mono.size.toDouble() / rate)
         Log.i(TAG, "a song of %.0f s in %d ms on %s: %d beats, %d downbeats, %s BPM".format(mono.size.toDouble() / rate, took, sessionFor, result.beats.size, result.downbeats.size,
             result.bpm?.let { "%.2f".format(it) } ?: "no"))
-        return result
+        return RhythmHeard(result, beat, down)
     }
 
     @Synchronized

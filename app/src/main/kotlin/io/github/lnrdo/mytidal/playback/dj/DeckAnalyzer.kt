@@ -66,6 +66,7 @@ class DeckAnalyzer(
     @Volatile var swing: Double? = null
         private set
     private var swingTick = 0
+    private val keeper = io.github.lnrdo.mytidal.core.dj.BarKeeper()
 
     /** Keep the whole song, brought to 22.05 kHz, for the rhythm model. Set before [start]. */
     @Volatile var collectAudio = false
@@ -104,7 +105,7 @@ class DeckAnalyzer(
     /** Starts the analysis again from [frame] of the ring, for a new track that began without a flush. */
     fun restart(frame: Long) { restartAt = frame }
 
-    private fun clearResults() { sections?.reset(); swing = null; swingTick = 0; hintLogged = false; firstHit = null; beat = null; key = null; origin = null; energyRecent = null; energyIntro = null; seconds = 0f }
+    private fun clearResults() { keeper.reset(); sections?.reset(); swing = null; swingTick = 0; hintLogged = false; firstHit = null; beat = null; key = null; origin = null; energyRecent = null; energyIntro = null; seconds = 0f }
 
     private suspend fun loop() {
         var attached: PcmRing? = null
@@ -177,7 +178,8 @@ class DeckAnalyzer(
             // the phrase starts on bar one and not on whatever drum came first.
             if (firstHit == null) e.head((fps * 24).toInt())?.let { head -> firstHit = PhraseOrigin.detect(head, e.timeOf(0), tracked, ring.rate) }
             val hit = firstHit
-            val found = BarFinder.refine(ring, tracked, hit ?: ring.oldest().toDouble(), hit)
+            // The count of the song does not change because of one bar: see [BarKeeper].
+            val found = keeper.keep(BarFinder.refine(ring, tracked, hit ?: ring.oldest().toDouble(), hit))
             beat = found
             // The catalogue and the listening are compared: when they disagree by more than an octave can explain, the listening wins and the log says so.
             hintBpm?.let { hint ->
@@ -229,5 +231,13 @@ class DeckAnalyzer(
 class SectionInput(val slices: List<SliceFeatures>, val bpm: Double, val originSeconds: Double, val beatsPerBar: Int, val startMs: Long)
 
 /** The cue points of a playthrough, in milliseconds of the song. With timed lyrics, the verses, choruses and bridge come from the words. */
-fun detectCues(input: SectionInput, lyrics: List<LyricLine>? = null): List<Cue> =
-    SectionDetector.detect(input.slices, input.bpm, input.originSeconds, input.beatsPerBar, lyrics).map { Cue(it.kind, it.atMs + input.startMs) }
+fun detectCues(input: SectionInput, lyrics: List<LyricLine>? = null, beats: io.github.lnrdo.mytidal.core.dj.SongBeats? = null): List<Cue> {
+    val bpm = beats?.bpm ?: return SectionDetector.detect(input.slices, input.bpm, input.originSeconds, input.beatsPerBar, lyrics).map { Cue(it.kind, it.atMs + input.startMs) }
+    // With the real beats the parts are looked for in phrases that begin on a one, and each is set on the one that is there, also in a song that speeds up.
+    val origin = beats.phraseNear(input.originSeconds * 1000 + input.startMs) ?: (input.originSeconds * 1000 + input.startMs)
+    val bar = beats.perBar * 60_000 / bpm
+    return SectionDetector.detect(input.slices, bpm, ((origin - input.startMs) / 1000).coerceAtLeast(0.0), beats.perBar, lyrics).map {
+        val at = it.atMs + input.startMs
+        if (it.kind == io.github.lnrdo.mytidal.core.dj.CueKind.START || it.kind == io.github.lnrdo.mytidal.core.dj.CueKind.END) Cue(it.kind, at) else Cue(it.kind, beats.oneNear(at.toDouble(), bar * .75)?.toLong() ?: at)
+    }
+}

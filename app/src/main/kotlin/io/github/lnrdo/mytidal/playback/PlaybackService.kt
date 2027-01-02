@@ -247,6 +247,10 @@ class PlaybackService : MediaLibraryService() {
 
         override fun hotCuesOf(id: String) = runCatching { app.library.hotCues(id) }.getOrDefault(emptyList())
 
+        override fun beatsOf(id: String) = app.beats.peek(id)
+        override suspend fun loadBeats(id: String) = runCatching { app.beats.get(id) }.getOrNull()
+        override fun keepBeats(ids: Set<String>) { scope.launch { runCatching { app.beats.prune(ids) } } }
+
         override fun saveCues(id: String, cues: List<io.github.lnrdo.mytidal.core.dj.Cue>) {
             scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.library.saveCues(id, cues.map { it.kind.name to it.atMs }) } }
         }
@@ -296,7 +300,7 @@ class PlaybackService : MediaLibraryService() {
     private val engine by lazy { DjEngine(djHost, scope) }
     private val preprocessor by lazy {
         Preprocessor(scope, { slot -> buildPlayer(slot, false, analysis = true) }, engine::learn, { id, cues -> djHost.saveCues(id, cues); engine.noteCues(id) }, { app.settings.state.value.djai }, djHost::lyricsOf,
-            workers = { app.settings.state.value.djWorkers }, context = this, comfortable = ::comfortable,
+            workers = { app.settings.state.value.djWorkers }, context = this, comfortable = ::comfortable, library = app.beats,
             genreAi = { app.settings.state.value.djGenreAi }, genreOnGpu = { app.settings.state.value.djGenreGpu }, genreRead = { id -> engine.genreRead(id) },
             neural = { app.settings.state.value.let { s -> if (s.djNeural) io.github.lnrdo.mytidal.playback.dj.neural.Accelerator.entries.firstOrNull { it.name == s.djAccelerator } ?: io.github.lnrdo.mytidal.playback.dj.neural.Accelerator.AUTO else null } })
     }
@@ -377,6 +381,7 @@ class PlaybackService : MediaLibraryService() {
                 io.github.lnrdo.mytidal.playback.dj.DjOptions(roll = false, recipes = it.djRecipes, voices = it.djVoices, cues = it.djCues, echo = false, filters = it.djFilters, groove = it.djGroove,
                     arc = it.djArc, minMatch = it.djMinMatch / 100.0, listenAhead = it.djListenAhead, revalidate = it.djRevalidate, beatFirst = it.djBeatFirst, neural = it.djNeural, genreAi = it.djGenreAi)); engine.setEnabled(it.djai || it.crossfadeSeconds > 0 || it.elzar) } }
         scope.launch { DjMix.preprocess.collect { preprocessor.add(it) } }
+        scope.launch { DjMix.wanted.collect { preprocessor.keep(it) } }
         scope.launch { DjMix.actions.collect { runCatching { engine.act(it) }.onFailure { error -> android.util.Log.w("OpenTune", "D'JAI could not do it", error) } } }
         scope.launch {
             DjMix.forgetRequests.collect {

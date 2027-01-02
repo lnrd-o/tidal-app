@@ -95,7 +95,12 @@ sealed interface DeckAction {
 data class DeckLoop(val beats: Double, val roll: Boolean)
 
 /** The beats of the song that plays, by its own clock. */
-data class SongGrid(val song: String, val anchorMs: Double, val periodMs: Double, val beatsPerBar: Int) {
+data class SongGrid(val song: String, val anchorMs: Double, val periodMs: Double, val beatsPerBar: Int,
+    /** The place in the bar of the beat at [anchorMs], and how sure it is, or null when only the beats are known and not the bar. */
+    val anchorInBar: Int? = null, val confidence: Double = 0.0) {
+    /** The beat of the bar that is heard at [ms], from 0, or null. */
+    fun inBar(ms: Double): Int? = anchorInBar?.let { Math.floorMod(it + kotlin.math.floor((ms - anchorMs) / periodMs + 1e-6).toLong(), beatsPerBar.toLong()).toInt() }
+
     /** The beat nearest to [ms]. */
     fun snap(ms: Long): Long = (anchorMs + Math.round((ms - anchorMs) / periodMs) * periodMs).toLong().coerceAtLeast(0L)
     fun before(ms: Double): Double = anchorMs + kotlin.math.floor((ms - anchorMs) / periodMs + 1e-6) * periodMs
@@ -177,6 +182,13 @@ object DjMix {
         return if (a.song != song || a.frame < ring.discontinuity) null else a.ms + (frame - a.frame) * 1000.0 / ring.rate
     }
 
+    /** The frame of the ring of [slot] at which the song [song] begins, which may lie before the ring, or null when it is not known. */
+    fun zeroOf(slot: Int, song: String?): Double? {
+        val a = anchors[slot] ?: return null
+        val ring = streams[slot].ring ?: return null
+        return if (a.song != song || a.frame < ring.discontinuity) null else a.frame - a.ms * ring.rate / 1000.0
+    }
+
     /** The beats of the song that plays, and the loop that the listener has set. */
     val songGrid = MutableStateFlow<SongGrid?>(null)
     val loop = MutableStateFlow<DeckLoop?>(null)
@@ -198,7 +210,9 @@ object DjMix {
     val known = kotlinx.coroutines.flow.MutableStateFlow<Map<String, SongInfo>>(emptyMap())
 
     /** Songs that the listener asked to prepare, and what came of them. The screen sends the first and reads the second. */
-    val preprocess = kotlinx.coroutines.flow.MutableSharedFlow<PreprocessRequest>(extraBufferCapacity = 64)
+    /** The songs that are still wanted: one further down the queue that is no longer there need not be read. */
+    val wanted = MutableStateFlow<Set<String>>(emptySet())
+    val preprocess = kotlinx.coroutines.flow.MutableSharedFlow<PreprocessRequest>(extraBufferCapacity = 256)
     val preprocessResults = kotlinx.coroutines.flow.MutableSharedFlow<PreprocessResult>(extraBufferCapacity = 64)
     val mixer = DjMixer(OUT_RATE)
 

@@ -176,3 +176,27 @@ object BarFinder {
         return sorted[sorted.size / 2]
     }
 }
+
+/**
+ * Keeps the count of a song that is only known from listening to it as it plays. [BarFinder] reads the last seconds again and again, and a break or a fill can make it
+ * call another beat the first. The count that was found first stays, until the other one has been found [PATIENCE] times in a row.
+ */
+class BarKeeper {
+    private var kept: BeatAnalysis? = null
+    private var other = 0; private var times = 0
+
+    fun reset() { kept = null; times = 0 }
+
+    fun keep(found: BeatAnalysis): BeatAnalysis {
+        val before = kept
+        if (before == null || !before.barKnown || before.beatsPerBar != found.beatsPerBar || abs(before.periodSamples / found.periodSamples - 1) > .03) { kept = found; times = 0; return found }
+        // The place that the count so far gives to the anchor of the new grid.
+        val turns = ((found.anchorSample - before.anchorSample) / before.periodSamples).roundToInt()
+        val place = Math.floorMod(turns + before.beatsSinceDownbeat, found.beatsPerBar)
+        val shift = Math.floorMod(found.beatsSinceDownbeat - place, found.beatsPerBar)
+        if (!found.barKnown || shift == 0) { if (found.barKnown) times = 0 } else { times = if (shift == other) times + 1 else 1; other = shift; if (times >= PATIENCE) { times = 0; kept = found; return found } }
+        return BeatAnalysis(found.bpm, found.periodSamples, found.anchorSample, place, found.confidence, found.beatsPerBar, true).also { kept = it }
+    }
+
+    companion object { const val PATIENCE = 4 }
+}

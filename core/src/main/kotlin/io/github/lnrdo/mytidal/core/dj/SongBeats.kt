@@ -114,6 +114,44 @@ class SongBeats(
         return LocalGrid(anchor, period, inBar(centre), perBar, error / n, c / n)
     }
 
+    /** The one nearest to [ms], in milliseconds, or null when no bar begins within [within] of it. */
+    fun oneNear(ms: Double, within: Double = Double.MAX_VALUE): Double? {
+        val after = nextOne(ms)
+        var before = beatAt(ms); while (before >= 0 && places[before].toInt() != 0) before--
+        val best = listOf(before, after).filter { it >= 0 }.minByOrNull { abs(timeMs(it) - ms) } ?: return null
+        return timeMs(best).takeIf { abs(it - ms) <= within }
+    }
+
+    /** The start of the bar that holds [ms], or null before the first bar. A moment just before a one belongs to it. */
+    fun oneBefore(ms: Double): Double? { var i = beatAt(ms + 60); while (i >= 0 && places[i].toInt() != 0) i--; return if (i >= 0) timeMs(i) else null }
+
+    /**
+     * Where the phrase of [bars] bars begins that the first hit of the song, at [hitMs], opens: a one on the grid of the phrases, and the one nearest to the hit.
+     */
+    fun phraseNear(hitMs: Double, bars: Int = 4): Double? {
+        if (phraseAt < 0) return oneNear(hitMs)
+        val one = oneNear(hitMs)?.let(::nearest) ?: return null
+        val target = bar(phraseAt) + Math.round((bar(one) - bar(phraseAt)) / bars.toDouble()).toInt() * bars
+        val ones = (0 until size).filter { places[it].toInt() == 0 }
+        return ones.filter { Math.floorMod(bar(it) - target, bars) == 0 }.minByOrNull { abs(bar(it) - target) }?.let(::timeMs) ?: timeMs(one)
+    }
+
+    /**
+     * The grid around [ms] as the mixer reads it: in frames of a ring at [rate] in which the song begins at [zeroFrame]. A bar that is not sure gets so low a
+     * confidence that the planner makes a soft blend, without the basses on top of each other and without loops.
+     */
+    fun analysis(ms: Double, zeroFrame: Double, rate: Int, reach: Int = 16): BeatAnalysis? {
+        val g = gridAt(ms, reach) ?: return null
+        val sure = g.confidence >= SURE
+        return BeatAnalysis(g.bpm, g.periodMs * rate / 1000.0, zeroFrame + g.anchorMs * rate / 1000.0, g.anchorInBar, (if (sure) maxOf(.6, g.confidence) else UNSURE).toFloat(), perBar, sure)
+    }
+
+    /** The first beat of the phrase of eight bars that the beats at [ms] belong to, on the straight grid of that place and in the same frames as [analysis]. */
+    fun phraseFrame(ms: Double, zeroFrame: Double, rate: Int, reach: Int = 16): Double? {
+        val g = gridAt(ms, reach) ?: return null
+        return if (phraseAt < 0) null else zeroFrame + (g.anchorMs + (phraseAt - nearest(ms)) * g.periodMs) * rate / 1000.0
+    }
+
     /**
      * The same beats, counted so that each of [marks] falls on a one. A mark moves the count of its own stretch: where two marks do not agree, the song itself has a
      * cut between them, and the count changes at the least sure beat between the two.
@@ -155,6 +193,9 @@ class SongBeats(
     companion object {
         /** Goes up when the analysis gets better: songs of an older one are heard again when they come near. */
         const val VERSION = 1
+        /** A bar that is less sure than this is not built on. */
+        const val SURE = .5
+        private const val UNSURE = .2
         private const val FORMAT = 1
 
         fun of(timesMs: DoubleArray, inBar: IntArray, confidence: DoubleArray, perBar: Int, phraseAt: Int = -1): SongBeats {

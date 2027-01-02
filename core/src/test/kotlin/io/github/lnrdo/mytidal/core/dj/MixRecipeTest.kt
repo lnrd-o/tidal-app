@@ -17,8 +17,8 @@ class MixRecipeTest {
     private fun grid(confidence: Float = .9f, bpm: Double = 120.0) = BeatAnalysis(bpm, rate * 60 / bpm, 0.0, 0, confidence)
     private fun song(genre: MusicGenre? = MusicGenre.HOUSE, energy: Double = 7.0, cues: List<CueMark> = emptyList(), key: String = "8A", bpm: Double = 120.0) = TrackSummary(grid(bpm = bpm), key, energy, 0.0, cues, genre = genre)
     private fun context(a: TrackSummary, b: TrackSummary, voicesOut: VocalMap? = null, voicesIn: VocalMap? = null, stemsOut: Boolean = false, stemsIn: Boolean = false, enterAt: Double? = null, exitAt: Double? = null,
-        recipes: Boolean = true, last: Recipe? = null, sinceSpin: Int = 100, seed: Int = 1, end: Double = 300.0) =
-        MixContext(0, 1, MixPlanner.decide(a, b, rate, rate), a, b, rate, rate, rate, 100.0 * rate, end * rate, 0.0, voicesOut?.let { DeckVoices(it, 0.0, rate) }, voicesIn?.let { DeckVoices(it, 0.0, rate) }, stemsOut, stemsIn, enterAt, exitAt, recipes, last, sinceSpin, seed)
+        recipes: Boolean = true, last: Recipe? = null, seed: Int = 1, end: Double = 300.0) =
+        MixContext(0, 1, MixPlanner.decide(a, b, rate, rate), a, b, rate, rate, rate, 100.0 * rate, end * rate, 0.0, voicesOut?.let { DeckVoices(it, 0.0, rate) }, voicesIn?.let { DeckVoices(it, 0.0, rate) }, stemsOut, stemsIn, enterAt, exitAt, recipes, last, seed)
 
     /** All the plans that come out of many pairs of songs. */
     private fun many(): List<MixPlan> = buildList {
@@ -96,14 +96,11 @@ class MixRecipeTest {
         }
     }
 
-    @Test fun aSongIsSeldomSpunBack() {
+    @Test fun songsThatAreFarApartLeaveInAnEcho() {
         val a = song(MusicGenre.METAL, 8.0); val b = song(MusicGenre.REGGAETON, 8.0, bpm = 92.0)
         val p = RecipePlanner.plan(context(a, b))!!
-        assertEquals(Recipe.BACKSPIN, p.recipe)
-        assertEquals(Recipe.ECHO_OUT, RecipePlanner.plan(context(a, b, sinceSpin = 3))!!.recipe)
+        assertEquals(Recipe.ECHO_OUT, p.recipe)
         assertEquals(Recipe.BLEND, RecipePlanner.plan(context(a, b, recipes = false))!!.recipe)
-        val script = MixScript(p)
-        assertEquals(1.0, script.rate(1.9), 0.0); assertTrue(script.rate(3.0) < -2)
     }
 
     @Test fun theEchoTakesTheLastWords() {
@@ -126,22 +123,22 @@ class MixRecipeTest {
     private fun step(x: FloatArray) = (1 until x.size / 2).maxOf { abs(x[2 * it] - x[2 * it - 2]) }
 
     @Test fun theMixerDoesTheStepsWithoutClicks() {
-        for (recipe in listOf(Recipe.LOOP_INTRO, Recipe.TENSION, Recipe.BACKSPIN, Recipe.FILTER_OUT)) {
+        for (recipe in listOf(Recipe.LOOP_INTRO, Recipe.TENSION, Recipe.FILTER_OUT, Recipe.BLEND)) {
             val b = 16.0; val steps = when (recipe) {
                 Recipe.LOOP_INTRO -> MixScript.standard(16, 8) + MixStep(MixMove.LOOP, true, 0.0, b, 8.0)
                 Recipe.TENSION -> MixScript.standard(16, 8, false) + listOf(MixStep(MixMove.HIGHPASS, false, 0.0, b), MixStep(MixMove.LOOP, false, 0.0, 8.0, 4.0, 0.0), MixStep(MixMove.LOOP, false, 8.0, 12.0, 2.0, 0.0), MixStep(MixMove.LOOP, false, 12.0, 14.0, 1.0, 0.0), MixStep(MixMove.LOOP, false, 14.0, 16.0, .5, 0.0))
                 Recipe.FILTER_OUT -> MixScript.standard(16, 8, false) + MixStep(MixMove.HIGHPASS, false, 0.0, 24.0)
-                else -> listOf(MixStep(MixMove.SPIN, false, 14.0, b), MixStep(MixMove.CUT, true, b, b))
+                else -> listOf(MixStep(MixMove.CUT, true, b, b))
             }
             val mixer = DjMixer(rate)
             val one = ring(40) { t -> .3 * sin(2 * PI * 200 * t) }; val two = ring(40) { t -> .3 * sin(2 * PI * 300 * t) }
             mixer.setSource(0) { one }; mixer.setSource(1) { two }; mixer.setPrimary(0)
-            mixer.setPlan(MixPlan(0, 1, 2.0 * rate, 4.0 * rate, 12 * rate, 1.0, if (recipe == Recipe.BACKSPIN) MixKind.SOFT else MixKind.BEAT, 16, 8, 16.0 / 24, recipe = recipe, steps = steps))
+            mixer.setPlan(MixPlan(0, 1, 2.0 * rate, 4.0 * rate, 12 * rate, 1.0, if (recipe == Recipe.BLEND) MixKind.SOFT else MixKind.BEAT, 16, 8, 16.0 / 24, recipe = recipe, steps = steps))
             val out = mixer.take(15.0)
             assertEquals(1, mixer.finishedSeq); assertEquals(1, mixer.primary)
             assertTrue("$recipe ${step(out.copyOfRange(rate / 2, out.size))}", step(out.copyOfRange(rate / 2, out.size)) < .12)
             // The song that came in plays on from where its steps leave it, to the frame.
-            val played = when (recipe) { Recipe.LOOP_INTRO -> 13.0 - 4.0; Recipe.BACKSPIN -> 13.0 - 8.0; else -> 13.0 }
+            val played = when (recipe) { Recipe.LOOP_INTRO -> 13.0 - 4.0; Recipe.BLEND -> 13.0 - 8.0; else -> 13.0 }
             assertEquals("$recipe", (4.0 + played) * rate, mixer.position1, 70.0)
         }
     }

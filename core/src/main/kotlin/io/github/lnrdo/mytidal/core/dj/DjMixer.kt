@@ -223,7 +223,7 @@ class DjMixer(val outRate: Int = 48_000) {
         return true
     }
 
-    /** The frames until the next loop, spin or cut of the transition starts or ends, at most [n]. */
+    /** The frames until the next loop or cut of the transition starts or ends, at most [n]. */
     private fun framesToEdge(p: MixPlan, n: Int): Int {
         val s = script ?: return n
         for (edge in s.edges) { val at = Math.round(edge / s.beats * p.lengthOut).toInt(); if (at > mixFrame) return min(n, at - mixFrame) }
@@ -334,7 +334,7 @@ class DjMixer(val outRate: Int = 48_000) {
         val ringA = refresh(first)
         val second = if (running) decks[p!!.incoming] else null
         val ringB = if (second != null) refresh(second) else null
-        var stepA = if (ringA != null) ringA.rate.toDouble() / outRate else 1.0
+        val stepA = if (ringA != null) ringA.rate.toDouble() / outRate else 1.0
         var u0 = 0.0; var u1 = 0.0; var speed = 1.0
         if (running) {
             val len = p!!.lengthOut.toDouble()
@@ -353,7 +353,6 @@ class DjMixer(val outRate: Int = 48_000) {
             if (ringA != null) applyLoop(first, false, beat, p.startOutgoing, beatOut * ringA.rate)
             if (ringB != null) applyLoop(second!!, true, beat, p.startIncoming, beatOut * ringB.rate * p.speedIncoming)
             waits = moves.cut?.let { beat < it } == true
-            stepA *= moves.rate(beat + n / 2.0 * moves.beats / p.lengthOut)
         }
         var okA = ringA != null && !hold && ready(first, ringA, stepA, n)
         var okB = true

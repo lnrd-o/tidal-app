@@ -47,7 +47,7 @@ import kotlin.math.ceil
 @Composable
 fun recipeName(recipe: Recipe): String = stringResource(when (recipe) {
     Recipe.BASS_SWAP -> R.string.recipe_bass; Recipe.FILTER_OUT -> R.string.recipe_filter; Recipe.LOWPASS_IN -> R.string.recipe_lowpass; Recipe.LOOP_INTRO -> R.string.recipe_loop
-    Recipe.TENSION -> R.string.recipe_tension; Recipe.ECHO_OUT -> R.string.recipe_echo; Recipe.BACKSPIN -> R.string.recipe_spin; Recipe.STEMS -> R.string.recipe_stems; Recipe.BLEND -> R.string.recipe_blend
+    Recipe.TENSION -> R.string.recipe_tension; Recipe.ECHO_OUT -> R.string.recipe_echo; Recipe.STEMS -> R.string.recipe_stems; Recipe.BLEND -> R.string.recipe_blend
 })
 
 /** What a step does, in words. */
@@ -59,7 +59,6 @@ fun stepWords(step: MixStep): String = when (step.move) {
     MixMove.LOOP -> stringResource(if (step.incoming) R.string.step_loop_in else R.string.step_loop_out, if (step.loopBeats < 1) "½" else step.loopBeats.toInt().toString())
     MixMove.BASS_SWAP -> stringResource(R.string.step_bass)
     MixMove.ECHO -> stringResource(R.string.step_echo)
-    MixMove.SPIN -> stringResource(R.string.step_spin)
     MixMove.CUT -> stringResource(R.string.step_cut)
     MixMove.LEAVE -> stringResource(R.string.step_leave)
     MixMove.STEM -> stringResource(if (step.stem == 0) (if (step.incoming) R.string.step_voice_in else R.string.step_voice_out) else if (step.incoming) R.string.step_bass_in else R.string.step_bass_out)
@@ -152,7 +151,6 @@ private fun DrawScope.drawMix(ui: DjUi, script: MixScript, tint: Color, ink: Col
             // Each turn of a loop is a box of its own, so a loop that gets shorter is seen to.
             MixMove.LOOP -> { var at = s.from; while (at < s.to - 1e-6) { drawRect(ink.copy(alpha = .75f), Offset(x(at) + 1f, top + 2.dp.toPx()), Size((x(at + s.loopBeats) - x(at) - 2f).coerceAtLeast(1f), room - 4.dp.toPx()), style = Stroke(1.dp.toPx())); at += s.loopBeats } }
             MixMove.ECHO -> for (i in 0..5) drawCircle(ink.copy(alpha = .8f - i * .12f), (4 - i * .5f).dp.toPx(), Offset(x(s.to) + i * 11.dp.toPx(), top + room / 2))
-            MixMove.SPIN -> for (i in 0..3) { val cx = x(s.to) - i * 7.dp.toPx(); drawLine(ink, Offset(cx, top + room * .3f), Offset(cx - 5.dp.toPx(), top + room * .5f), 2.dp.toPx()); drawLine(ink, Offset(cx - 5.dp.toPx(), top + room * .5f), Offset(cx, top + room * .7f), 2.dp.toPx()) }
             MixMove.STEM -> if (s.stem == 0) drawLine(ink, Offset(x(s.from), if (song == 0) top + room * .15f else top + room * .85f), Offset(x(s.to), if (song == 0) top + room * .85f else top + room * .15f), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
             else -> Unit
         }

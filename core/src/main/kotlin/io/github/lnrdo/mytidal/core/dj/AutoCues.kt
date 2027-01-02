@@ -31,7 +31,9 @@ data class SpotMark(val spot: Spot, val atMs: Long)
 class MixSpot(val spot: Spot, val frame: Double, val cost: Double = 0.0)
 
 /** What is known of a song when its cues are set. */
-class SongMap(val cues: List<Cue>, val durationMs: Long, val bpm: Double?, val beatsPerBar: Int = 4, val voices: VocalMap? = null, val voiceMs: Long? = voices?.firstMs, val energy: Double? = null) {
+class SongMap(val cues: List<Cue>, val durationMs: Long, val bpm: Double?, val beatsPerBar: Int = 4, val voices: VocalMap? = null, val voiceMs: Long? = voices?.firstMs, val energy: Double? = null,
+    /** The real beats, when the whole song was heard: the bars are then read and not reckoned. */
+    private val beats: SongBeats? = null) {
     private fun first(kind: CueKind) = cues.firstOrNull { it.kind == kind }?.atMs
     val beatMs: Double = 60_000.0 / (bpm?.takeIf { it in 40.0..260.0 } ?: 120.0)
     private val barMs = beatMs * beatsPerBar
@@ -44,9 +46,9 @@ class SongMap(val cues: List<Cue>, val durationMs: Long, val bpm: Double?, val b
     private val phases = SongPhases.build(cues, durationMs)
 
     /** The bar that begins nearest to [ms]. Without a tempo the moment stays as it is. */
-    fun bar(ms: Long): Long = if (bpm == null) ms else (intro + ((ms - intro) / barMs).roundToLong() * barMs).roundToLong().coerceAtLeast(0L)
+    fun bar(ms: Long): Long = beats?.oneNear(ms.toDouble(), barMs)?.roundToLong() ?: if (bpm == null) ms else (intro + ((ms - intro) / barMs).roundToLong() * barMs).roundToLong().coerceAtLeast(0L)
     /** The bar that [ms] is in. */
-    fun barOf(ms: Long): Long = if (bpm == null) ms else (intro + floor((ms - intro) / barMs + .05) * barMs).roundToLong().coerceAtLeast(0L)
+    fun barOf(ms: Long): Long = beats?.oneBefore(ms.toDouble())?.takeIf { ms - it < barMs * 1.5 }?.roundToLong() ?: if (bpm == null) ms else (intro + floor((ms - intro) / barMs + .05) * barMs).roundToLong().coerceAtLeast(0L)
     fun bars(n: Int): Long = (n * barMs).roundToLong()
 
     /** The end of the last chorus, drop or peak, once its last words are sung. A song that is loud to its end is left while there is just room for the longest mix. */

@@ -1,13 +1,9 @@
 package io.github.lnrdo.mytidal.core.dj
 
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /** The ways in which D'JAI takes one song into the next. */
 enum class Recipe {
@@ -23,8 +19,6 @@ enum class Recipe {
     TENSION,
     /** The last words of the song that leaves ring on in an echo. */
     ECHO_OUT,
-    /** The song that leaves is spun back, and the other starts on the one. */
-    BACKSPIN,
     /** The voices or the basses of the songs change on their own, from their stems. */
     STEMS,
     /** A plain blend of two songs without a common beat. */
@@ -32,7 +26,7 @@ enum class Recipe {
 }
 
 /** One thing that the mix does. */
-enum class MixMove { BLEND, LOWPASS, HIGHPASS, LOOP, BASS_SWAP, ECHO, SPIN, CUT, STEM, LEAVE }
+enum class MixMove { BLEND, LOWPASS, HIGHPASS, LOOP, BASS_SWAP, ECHO, CUT, STEM, LEAVE }
 
 /**
  * One step of a transition, from the beat [from] to the beat [to] of it, on the song that comes in or on the one that leaves. The mixer does the steps and the screen
@@ -51,18 +45,17 @@ class MixScript(val beats: Double, val swap: Double, val steps: List<MixStep>) {
     private val lows = steps.filter { it.move == MixMove.LOWPASS }
     private val loops = steps.filter { it.move == MixMove.LOOP }
     private val stems = steps.filter { it.move == MixMove.STEM }
-    private val spin = steps.firstOrNull { it.move == MixMove.SPIN }
     /** The beat at which the next song starts at once, in place of growing under the other. */
     val cut: Double? = steps.firstOrNull { it.move == MixMove.CUT }?.from
-    /** The beats at which a loop, a spin or a cut starts or ends: the mixer meets these to the frame. */
-    val edges: DoubleArray = (loops.flatMap { listOf(it.from, it.to) } + listOfNotNull(spin?.from, spin?.to, cut)).distinct().sorted().toDoubleArray()
+    /** The beats at which a loop or a cut starts or ends: the mixer meets these to the frame. */
+    val edges: DoubleArray = (loops.flatMap { listOf(it.from, it.to) } + listOfNotNull(cut)).distinct().sorted().toDoubleArray()
 
     /** Six gains: low, middle and high of the song that leaves, then of the one that comes in. */
     fun gains(u: Double, g: DoubleArray) {
         val c = cut
         if (c == null) { MixCurves.gains(u, swap, g, 0.25 / beats); return }
         val beat = u * beats
-        val leaving = (if (beat >= c) 0.0 else 1.0) * (spin?.let { s -> cos(PI / 2 * ((s.part(beat) - 0.55) / 0.45).coerceIn(0.0, 1.0)) } ?: 1.0)
+        val leaving = if (beat >= c) 0.0 else 1.0
         for (i in 0..2) { g[i] = leaving; g[i + 3] = if (beat >= c) 1.0 else 0.0 }
     }
 
@@ -78,14 +71,6 @@ class MixScript(val beats: Double, val swap: Double, val steps: List<MixStep>) {
     fun loop(incoming: Boolean, beat: Double): MixStep? {
         for (s in loops) if (s.incoming == incoming && beat >= s.from - EPSILON && beat < s.to - EPSILON) return s
         return null
-    }
-
-    /** How fast the song that leaves runs at [beat]: 1, or backwards while it is spun back. */
-    fun rate(beat: Double): Double {
-        val s = spin ?: return 1.0
-        if (beat < s.from - EPSILON) return 1.0
-        val x = s.part(beat)
-        return if (x < .12) 1.0 - x / .12 else -SPIN_SPEED * sin(PI * ((x - .12) / .88)).pow(0.6)
     }
 
     /** The level of a stem at [beat], from 0 to 1. */
@@ -104,7 +89,6 @@ class MixScript(val beats: Double, val swap: Double, val steps: List<MixStep>) {
 
     companion object {
         private const val EPSILON = 1e-6
-        private const val SPIN_SPEED = 4.0
 
         /** The mix that D'JAI always made: the low-pass opens until the bass changes hands, and then the high-pass closes on the song that leaves. */
         fun standard(blend: Int, tail: Int, filters: Boolean = true): List<MixStep> {
@@ -125,8 +109,8 @@ class MixContext(
     val enterAt: Double? = null, val exitAt: Double? = null,
     /** Without the recipes only the plain mixes are made. */
     val recipes: Boolean = true,
-    /** The recipe of the last mix, which is not made twice in a row without a reason, and how many mixes ago a song was spun back. */
-    val last: Recipe? = null, val sinceSpin: Int = Int.MAX_VALUE,
+    /** The recipe of the last mix, which is not made twice in a row without a reason. */
+    val last: Recipe? = null,
     /** A number of the pair of songs, so that sets differ and the same pair is always mixed alike. */
     val seed: Int = 0,
     /** Where D'JAI would leave this song, the best first, and where it would enter the next one. See [AutoCues.pair]. */
@@ -144,8 +128,6 @@ object RecipePlanner {
     private const val ANCHOR_COST = 4.0
     private const val MAX_SECONDS = 40.0
     private const val LOUD = 5.0
-    /** A song is spun back at most once in this many mixes. */
-    const val SPIN_EVERY = 8
 
     private class Shape(val recipe: Recipe, val blend: Int, val tail: Int, val bias: Double, val loop: Int = 0, val needsDrop: Boolean = false)
 
@@ -275,7 +257,6 @@ object RecipePlanner {
             return plan.copy(startIncoming = at ?: plan.startIncoming, exit = exit?.spot.takeIf { c.exitAt == null }, entry = if (at != null) c.entry.spot else Spot.INTRO)
         }
         if (!c.recipes) return base(false)
-        spin(c)?.let { return it }
         val plan = base(true) ?: return null
         val grid = c.a.beat
         // The echo takes the end of the last words before the middle of the blend, half a beat behind in a swung song and three quarters in a straight one.
@@ -290,29 +271,6 @@ object RecipePlanner {
         val delay = if (grid != null) ((if ((c.a.swing ?: .5) > .55) .5 else .75) * grid.periodSamples * c.outRate / c.rateOutgoing).toInt().coerceIn(c.outRate / 8, c.outRate * 3 / 2) else plan.echo!!.delayFrames
         return plan.copy(echo = EchoPlan(delay, sendFrom = from / plan.beats, sendTo = to / plan.beats), recipe = Recipe.ECHO_OUT,
             steps = (MixScript.standard(plan.blendBeats, plan.tailBeats) + MixStep(MixMove.ECHO, false, from, to)).sortedBy { it.from })
-    }
-
-    /** A song is spun back only between two worlds: loud, with a clear beat, far apart in tempo or style, and seldom. */
-    private fun spin(c: MixContext): MixPlan? {
-        val grid = c.a.beat ?: return null
-        val d = c.decision
-        if (c.sinceSpin < SPIN_EVERY || grid.confidence < .5f || (d.energyOutgoing ?: 0.0) < LOUD || (d.energyIncoming ?: 0.0) < LOUD) return null
-        if ((d.genreScore ?: 1.0) >= .6 && d.tempoScore >= .3) return null
-        val period = grid.periodSamples
-        val earliest = c.posOutgoing + MixScheduler.LEAD_SECONDS * c.rateOutgoing
-        val latest = c.endOutgoing - MixScheduler.TAIL_SECONDS * c.rateOutgoing
-        val perBar = grid.beatsPerBar
-        val anchor = c.exitAt?.takeIf { it > earliest } ?: c.exits.firstOrNull { it.frame > earliest }?.frame ?: c.a.cues.firstOrNull { it.kind == CueKind.OUTRO && it.frame > earliest }?.frame ?: earliest
-        var change = MixScheduler.nextBoundary(grid, c.a.origin, max(anchor, earliest + perBar * period))
-        // It is not spun back in the middle of a line, when another phrase is near.
-        c.voicesOut?.let { v -> val block = MixScheduler.PHRASE_BEATS / 4 * perBar * period; for (k in 0..2) { val at = change + k * block; if (at + perBar * period <= latest && !v.at(at - period)) { change = at; break } } }
-        val start = change - perBar * period
-        if (start < earliest || change + perBar * period > latest) return null
-        val enter = c.enterAt ?: c.b.origin ?: c.b.beat?.nextDownbeat(c.firstIncoming) ?: c.b.cues.firstOrNull { it.kind == CueKind.START }?.frame ?: c.firstIncoming
-        if (enter < c.firstIncoming) return null
-        val b = perBar.toDouble()
-        return MixPlan(c.outgoing, c.incoming, start, enter, (2 * perBar * period * c.outRate / c.rateOutgoing).roundToInt(), 1.0, MixKind.SOFT, perBar, perBar, .5, recipe = Recipe.BACKSPIN,
-            steps = listOf(MixStep(MixMove.SPIN, false, b - 2, b), MixStep(MixMove.CUT, true, b, b)))
     }
 
     /** For how many seconds of [plan] both songs are heard singing. */

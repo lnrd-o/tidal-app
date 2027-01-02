@@ -60,4 +60,17 @@ class SongGridTest {
         repeat(6) { assertEquals(0L, one(keeper.keep(grid(8 * 24_000.0, 2, known = false)))) }
         val last = (1..BarKeeper.PATIENCE).map { keeper.keep(grid(0.0, 3)) }.last(); assertEquals(1L, one(last)); assertFalse(last === first)
     }
+
+    @Test fun countsTheBarsToTheNextPartOnTheRealBeats() {
+        // 120 to the minute for eight bars and then half of that: a count by one tempo would be wrong.
+        var t = 0.0; val times = DoubleArray(64) { i -> t.also { t += if (i < 32) 500.0 else 1000.0 } }
+        val song = SongBeats.of(times, IntArray(64) { it % 4 }, DoubleArray(64) { .9 }, 4)
+        val cues = listOf(Cue(CueKind.CHORUS, times[48].toLong()))
+        assertEquals(Countdown(CueKind.CHORUS, 12, 0), HotCues.countdown(cues, 10, song))
+        assertEquals(Countdown(CueKind.CHORUS, 12, 0), HotCues.countdown(cues, 1_600, song))
+        assertEquals(Countdown(CueKind.CHORUS, 11, 0), HotCues.countdown(cues, 2_010, song))
+        assertEquals(Countdown(CueKind.CHORUS, 0, 4), HotCues.countdown(cues, times[44].toLong() + 5, song))
+        assertEquals(Countdown(CueKind.CHORUS, 0, 1), HotCues.countdown(cues, times[47].toLong() + 500, song))
+        assertEquals(null, HotCues.countdown(cues, times[48].toLong() + 5, song))
+    }
 }

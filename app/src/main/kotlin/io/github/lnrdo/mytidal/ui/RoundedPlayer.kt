@@ -186,7 +186,7 @@ private fun RoundedPlayerBody(
                     val parts = PlayerParts(state, vm, track, accent, scale, side, lyrics, { lyrics = it }, onQueue, { djSheet = true }, onCredits, { path = true }, busy,
                         title = { TitleRow(track, saved, { vm.favorite(track) }, { menu = true }, onAlbum, onArtist) },
                         now = { NowLine(state, { lyrics = true }, { djSheet = true }, onQueue) },
-                        seek = { Column { RoundSeek(vm, track.id, state.playback.duration, state.playback.quality, cues, state.settings.spatialMode != "off") { path = true } } },
+                        seek = { Column { RoundSeek(vm, track.id, state.playback.duration, state.playback.quality, cues, state.settings.spatialMode != "off", state.settings.songPart, state.playback.playing) { path = true } } },
                         transport = { Transport(state, vm) },
                         tools = { Tools(state, lyrics, { lyrics = !lyrics }, { djSheet = true }, onQueue) { path = true } })
                     CompositionLocalProvider(LocalBackdrop provides null, LocalSoftBehind provides true, LocalPlayerScale provides scale) {
@@ -201,7 +201,7 @@ private fun RoundedPlayerBody(
                 }
                 val measure = if (tablet) 560.dp else 620.dp
                 // The controls take about this much height; the cover takes what is left, up to a square as wide as the screen.
-                val controlsHeight = 380.dp * scale
+                val controlsHeight = 380.dp * scale + if (state.settings.songPart) 26.dp else 0.dp
                 val coverHeight = when {
                     landscape -> 0.dp
                     tablet -> minOf(maxWidth * .72f, maxHeight - controlsHeight - 160.dp).coerceAtLeast(240.dp)
@@ -234,7 +234,7 @@ private fun RoundedPlayerBody(
                 CompositionLocalProvider(LocalBackdrop provides null, LocalSoftBehind provides true, LocalPlayerScale provides scale) {
                     val title: @Composable () -> Unit = { TitleRow(track, saved, { vm.favorite(track) }, { menu = true }, onAlbum, onArtist) }
                     val now: @Composable () -> Unit = { NowLine(state, { lyrics = true }, { djSheet = true }, onQueue) }
-                    val seek: @Composable () -> Unit = { RoundSeek(vm, track.id, state.playback.duration, state.playback.quality, cues, state.settings.spatialMode != "off") { path = true } }
+                    val seek: @Composable () -> Unit = { RoundSeek(vm, track.id, state.playback.duration, state.playback.quality, cues, state.settings.spatialMode != "off", state.settings.songPart, state.playback.playing) { path = true } }
                     val transport: @Composable () -> Unit = { Transport(state, vm) }
                     val tools: @Composable () -> Unit = { Tools(state, lyrics, { lyrics = !lyrics }, { djSheet = true }, onQueue) { path = true } }
                     if (landscape) Row(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = side, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(side),
@@ -306,7 +306,7 @@ private fun RoundedPlayerBody(
     if (path) SignalPathSheet(state.playback.quality, track, state.playback.playing, accent = accent, onSpectrum = { path = false; spectrum = true },
         elzar = state.settings.takeIf { it.elzar }?.let { Triple(it.elzarGlue, it.elzarTape, it.elzarVinyl) }) { path = false }
     if (djSheet) DjaiSheet(state.settings.djai, state.settings.djNeural, track.id, cues, state.playback.duration, { value -> vm.settings { it.copy(djai = value) } }, vm,
-        remember(state.lyrics, track.id) { state.lyrics?.takeIf { it.synced && state.lyricsTrackId == track.id }?.let { io.github.lnrdo.mytidal.core.dj.VocalMap.of(it.lines)?.firstMs } }) { djSheet = false }
+        remember(state.lyrics, track.id) { state.lyrics?.takeIf { it.synced && state.lyricsTrackId == track.id }?.let { io.github.lnrdo.mytidal.core.dj.VocalMap.of(it.lines)?.firstMs } }, state.playback.playing) { djSheet = false }
     if (spectrum) SpectrumScreen(state, accent, onStyle = { next -> vm.settings { it.copy(spectrumStyle = next.id) } }) { spectrum = false }
     if (stemsOpen) StemsSheet(track, state, vm) { stemsOpen = false }
     if (spatialOpen) SpatialSheet(state, vm) { spatialOpen = false }
@@ -512,7 +512,8 @@ private fun NowLine(state: AppState, onLyrics: () -> Unit, onDj: () -> Unit, onQ
 @OptIn(ExperimentalMaterial3Api::class)
 @UnstableApi
 @Composable
-private fun RoundSeek(vm: MainViewModel, trackId: String, duration: Long, quality: String, cues: List<Cue>, spatial: Boolean = false, onQuality: () -> Unit) {
+private fun RoundSeek(vm: MainViewModel, trackId: String, duration: Long, quality: String, cues: List<Cue>, spatial: Boolean = false, part: Boolean = true, playing: Boolean = true, onQuality: () -> Unit) {
+    if (part) PartLine(vm, trackId, cues, duration, playing, Ink, Active)
     val position by LocalPlaybackPosition.current.collectAsStateWithLifecycle()
     val buffered by LocalBufferedPosition.current.collectAsStateWithLifecycle()
     var seeking by remember(trackId) { mutableStateOf<Float?>(null) }

@@ -47,6 +47,7 @@ fun LookPage(state: AppState, vm: MainViewModel, onMore: () -> Unit = {}) {
         item { DesignPicker(AppDesign.of(settings.design)) { design -> vm.settings { it.copy(design = design.id) } } }
         item { Picks(listOf("system" to R.string.look_mode_system, "light" to R.string.look_mode_light, "dark" to R.string.look_mode_dark), settings.appearance) { id -> vm.settings { it.copy(appearance = id) } } }
         item { SwitchRow(OpenTuneIcons.Contrast, stringResource(R.string.look_cover_edge), settings.coverEdge, { value -> vm.settings { it.copy(coverEdge = value) } }, stringResource(R.string.look_cover_edge_text)) }
+        item { SwitchRow(OpenTuneIcons.GraphicEq, stringResource(R.string.look_song_part), settings.songPart, { value -> vm.settings { it.copy(songPart = value) } }, stringResource(R.string.look_song_part_text)) }
         item { SwitchRow(OpenTuneIcons.Tune, stringResource(R.string.settings_adapt_color), settings.adaptColor, { value -> vm.settings { it.copy(adaptColor = value) } }, stringResource(R.string.settings_adapt_color_text)) }
         item { SectionTitle(stringResource(R.string.look_section_lyrics)) }
         item(key = "lyric-styles") {

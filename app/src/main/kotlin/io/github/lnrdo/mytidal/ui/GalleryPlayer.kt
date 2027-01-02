@@ -308,6 +308,7 @@ fun NowPlayingScreen(
                                 }
                             }
                             Spacer(Modifier.height(4.dp + air))
+                            if (state.settings.songPart) PartLine(vm, track.id, cues, state.playback.duration, playing, Color.White, accent)
                             SeekLine(vm, track.id, state.playback.duration, accent, cues) { poke() }
                             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp + air / 2), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 ToggleIcon(OpenTuneIcons.Shuffle, stringResource(R.string.player_shuffle), state.playback.shuffle) { vm.toggleShuffle(); poke() }
@@ -386,7 +387,7 @@ fun NowPlayingScreen(
     if (path) SignalPathSheet(state.playback.quality, track, playing, accent = accent, onSpectrum = { path = false; spectrum = true },
         elzar = state.settings.takeIf { it.elzar }?.let { Triple(it.elzarGlue, it.elzarTape, it.elzarVinyl) }) { path = false }
     if (djSheet) DjaiSheet(state.settings.djai, state.settings.djNeural, track.id, cues, state.playback.duration, { value -> vm.settings { it.copy(djai = value) } }, vm,
-        remember(state.lyrics, track.id) { state.lyrics?.takeIf { it.synced && state.lyricsTrackId == track.id }?.let { io.github.lnrdo.mytidal.core.dj.VocalMap.of(it.lines)?.firstMs } }) { djSheet = false }
+        remember(state.lyrics, track.id) { state.lyrics?.takeIf { it.synced && state.lyricsTrackId == track.id }?.let { io.github.lnrdo.mytidal.core.dj.VocalMap.of(it.lines)?.firstMs } }, state.playback.playing) { djSheet = false }
     if (spectrum) SpectrumScreen(state, accent, onStyle = { next -> vm.settings { it.copy(spectrumStyle = next.id) } }) { spectrum = false }
     if (timer) SleepTimerSheet(state, vm) { timer = false }
     if (stemsSheet) StemsSheet(track, state, vm) { stemsSheet = false }

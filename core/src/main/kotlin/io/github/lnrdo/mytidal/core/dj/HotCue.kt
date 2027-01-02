@@ -27,6 +27,16 @@ object HotCues {
         if (bpm == null || bpm <= 0) return null
         val next = cues.filter { it.kind != CueKind.START && it.kind != CueKind.END && it.atMs > nowMs }.minByOrNull { it.atMs } ?: return null
         val beats = ceil((next.atMs - nowMs) * bpm / 60_000.0 - 1e-6).toInt()
-        return Countdown(next.kind, beats / beatsPerBar, beats % beatsPerBar)
+        return count(next.kind, beats, beatsPerBar)
     }
+
+    /** The same, counted on the real beats of the song, so that it stays right when the song speeds up or slows down. */
+    fun countdown(cues: List<Cue>, nowMs: Long, song: SongBeats): Countdown? {
+        val next = cues.filter { it.kind != CueKind.START && it.kind != CueKind.END && it.atMs > nowMs }.minByOrNull { it.atMs } ?: return null
+        val beats = song.nearest(next.atMs.toDouble()) - song.beatAt(nowMs.toDouble())
+        return if (song.size == 0) null else count(next.kind, beats.coerceAtLeast(1), song.perBar)
+    }
+
+    /** A bar that has begun still counts, as a person counts them; the last one is told in beats. */
+    private fun count(kind: CueKind, beats: Int, perBar: Int): Countdown = if (beats > perBar) Countdown(kind, (beats + perBar - 1) / perBar, 0) else Countdown(kind, 0, beats)
 }

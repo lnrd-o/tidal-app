@@ -66,6 +66,8 @@ class PlayerPicturesTest(private val shot: Shot) {
         runCatching { androidx.work.WorkManager.initialize(app, androidx.work.Configuration.Builder().build()) }
         val vm = MainViewModel(app)
         kotlinx.coroutines.runBlocking { app.library.saveCues("0", listOf("INTRO" to 0L, "VERSE" to 22_000L, "CHORUS" to 58_000L, "VERSE" to 92_000L, "BUILD" to 118_000L, "DROP" to 134_000L, "OUTRO" to 190_000L)) }
+        // 120 to the minute, and sure of its bars.
+        kotlinx.coroutines.runBlocking { app.beats.record("0", io.github.lnrdo.mytidal.core.dj.SongBeats.of(DoubleArray(420) { it * 500.0 }, IntArray(420) { it % 4 }, DoubleArray(420) { .9 }, 4, 0), app.beats.begin()) }
         val state = state(art, io.github.lnrdo.mytidal.data.Settings(design = s.design.id, coverEdge = s.edge, lyricStyle = s.style, djai = true, adaptColor = s.adapt))
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -86,6 +88,9 @@ class PlayerPicturesTest(private val shot: Shot) {
             check(copied == android.view.PixelCopy.SUCCESS) { "The picture was not taken: $copied" }
             File(folder, "$s.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
+        // Chorus from 58 s, the verse at 92 s: 30 beats after 76.9 s, the eighth bar of them begun.
+        val says = app.getString(R.string.part_says, app.getString(R.string.phase_chorus), app.resources.getQuantityString(R.plurals.part_bars, 8, app.getString(R.string.phase_verse), 8))
+        compose.onNode(hasContentDescription(says)).assertExists()
         if (!s.lyrics && s.screen != LAND) for (name in listOf(R.string.player_previous, R.string.player_next, R.string.player_shuffle)) compose.onNode(hasContentDescription(app.getString(name))).assertIsDisplayed()
     }
 

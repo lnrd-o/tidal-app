@@ -35,6 +35,8 @@ import io.github.lnrdo.mytidal.playback.dj.DjMix
 import io.github.lnrdo.mytidal.playback.dj.DjPhase
 import io.github.lnrdo.mytidal.playback.dj.MixCue
 import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +57,11 @@ class StylePicturesTest(private val name: String) {
         org.robolectric.Shadows.shadowOf(app).declareComponentUnbindable(android.content.ComponentName(app, io.github.lnrdo.mytidal.playback.PlaybackService::class.java))
         runCatching { androidx.work.WorkManager.initialize(app, androidx.work.Configuration.Builder().build()) }
         val vm = MainViewModel(app)
+        // 124 to the minute from 120 ms on. The bars of the quiet sheet are not sure.
+        if (name.startsWith("djai")) kotlinx.coroutines.runBlocking {
+            val sure = if (name.startsWith("djai-mix")) .92 else .31
+            app.beats.clearMarks("0"); app.beats.record("0", io.github.lnrdo.mytidal.core.dj.SongBeats.of(DoubleArray(430) { 120 + it * 60_000 / 124.0 }, IntArray(430) { it % 4 }, DoubleArray(430) { sure }, 4, 0), app.beats.begin())
+        }
         val dark = !name.endsWith("light")
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -65,6 +72,15 @@ class StylePicturesTest(private val name: String) {
             }
         }
         repeat(14) { compose.mainClock.advanceTimeBy(120); Thread.sleep(20); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+        if (name == "djai-mix-light") {
+            // The beat at 76.9 s is the third of its bar. One touch makes it the first, and it is kept apart from the beats.
+            val count = app.beats.peek("0")!!; val near = count.nearest(76_900.0); org.junit.Assert.assertNotEquals(0, count.inBar(near))
+            compose.onNode(androidx.compose.ui.test.hasText(app.getString(io.github.lnrdo.mytidal.R.string.bar_mark))).performScrollTo().performClick()
+            repeat(20) { compose.mainClock.advanceTimeBy(60); Thread.sleep(20); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+            org.junit.Assert.assertEquals(1, kotlinx.coroutines.runBlocking { app.beats.marks("0") }.size)
+            org.junit.Assert.assertEquals(0, app.beats.peek("0")!!.inBar(near))
+            compose.onNode(androidx.compose.ui.test.hasText(app.getString(io.github.lnrdo.mytidal.R.string.bar_yours))).assertExists()
+        }
         if (folder == null) return
         val window = if (name.startsWith("djai")) org.robolectric.shadows.ShadowDialog.getLatestDialog().window!! else compose.activity.window
         val picture = Bitmap.createBitmap(window.decorView.width, window.decorView.height, Bitmap.Config.ARGB_8888)

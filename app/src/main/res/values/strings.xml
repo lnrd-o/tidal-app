@@ -1486,8 +1486,26 @@
     <string name="jump_forward">Jump %1$d beats forward</string>
     <string name="jump_back">Jump %1$d beats back</string>
     <string name="countdown_next_part">Coming</string>
-    <string name="countdown_bars">%1$s in %2$d bars</string>
-    <string name="countdown_beats">%1$s in %2$d beats</string>
+    <!-- %1$s is the name of the next part of the song, like "Chorus". -->
+    <plurals name="part_bars">
+        <item quantity="one">%1$s in %2$d bar</item>
+        <item quantity="other">%1$s in %2$d bars</item>
+    </plurals>
+    <plurals name="part_beats">
+        <item quantity="one">%1$s in %2$d beat</item>
+        <item quantity="other">%1$s in %2$d beats</item>
+    </plurals>
+    <!-- For the screen reader: the part that plays, then what comes, like "Chorus, Bridge in 5 bars". -->
+    <string name="part_says">%1$s, %2$s</string>
+    <string name="look_song_part">Part of the song</string>
+    <string name="look_song_part_text">Over the seek line, the player says which part is playing, what comes next and in how many bars, with a dot for each beat. It shows once the parts of a song are known.</string>
+    <string name="bar_title">Bar</string>
+    <string name="bar_mark">This is the 1</string>
+    <string name="bar_clear">Undo</string>
+    <string name="bar_listening">The bars of this song are not known yet. If you tap on the 1, it is kept for when they are.</string>
+    <string name="bar_sure">%1$d%% sure. If the count is off, tap the button when the 1 sounds.</string>
+    <string name="bar_unsure">Only %1$d%% sure, so the mix will be soft. Tap the button when the 1 sounds to fix it.</string>
+    <string name="bar_yours">The 1 is where you said. D\'JAI will not move it.</string>
     <string name="recipe_bass">Bass swap</string>
     <string name="recipe_filter">Filter out</string>
     <string name="recipe_lowpass">Slow opening</string>

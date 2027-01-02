@@ -45,7 +45,7 @@ import io.github.lnrdo.mytidal.playback.dj.neural.BeatModel
 @OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-fun DjaiSheet(on: Boolean, neural: Boolean, trackId: String?, cues: List<io.github.lnrdo.mytidal.core.dj.Cue>, duration: Long, onSwitch: (Boolean) -> Unit, vm: MainViewModel? = null, voiceMs: Long? = null, onClose: () -> Unit) {
+fun DjaiSheet(on: Boolean, neural: Boolean, trackId: String?, cues: List<io.github.lnrdo.mytidal.core.dj.Cue>, duration: Long, onSwitch: (Boolean) -> Unit, vm: MainViewModel? = null, voiceMs: Long? = null, playing: Boolean = true, onClose: () -> Unit) {
     val ui by DjMix.ui.collectAsStateWithLifecycle()
     val model by BeatModel.state.collectAsStateWithLifecycle()
     ModalBottomSheet(shape = SheetShape, dragHandle = { SheetHandle() }, onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -63,6 +63,7 @@ fun DjaiSheet(on: Boolean, neural: Boolean, trackId: String?, cues: List<io.gith
             Spacer(Modifier.height(16.dp))
             if (!on) {
                 Text(stringResource(R.string.settings_djai_text), fontFamily = AppFonts.body, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .7f))
+                if (vm != null && trackId != null) BarCard(vm, trackId, playing, Modifier.padding(top = 18.dp))
                 if (vm != null && trackId != null) CuePad(vm, trackId, cues, duration, voiceMs, Modifier.padding(top = 18.dp))
                 return@Column
             }
@@ -105,15 +106,14 @@ fun DjaiSheet(on: Boolean, neural: Boolean, trackId: String?, cues: List<io.gith
             if (phases.isNotEmpty()) {
                 val now = io.github.lnrdo.mytidal.core.dj.SongPhases.at(phases, position)
                 Spacer(Modifier.height(14.dp))
-                val grid by DjMix.songGrid.collectAsStateWithLifecycle()
                 val known by DjMix.known.collectAsStateWithLifecycle()
-                val beats = grid?.takeIf { it.song == trackId }
-                val left = io.github.lnrdo.mytidal.core.dj.HotCues.countdown(cues, position, beats?.let { 60_000 / it.periodMs } ?: known[trackId]?.bpm, beats?.beatsPerBar ?: 4)
+                val pulse = if (vm != null && trackId != null) rememberPulse(vm, trackId) else null
+                val left = partsLeft(cues, position, pulse, known[trackId]?.bpm)
                 Row {
                     Fact(stringResource(R.string.djsheet_part), now?.let { stringResource(phaseName(it.kind)) } ?: "—", MaterialTheme.colorScheme.onSurface)
                     if (left != null) {
                         Spacer(Modifier.width(20.dp))
-                        Fact(stringResource(R.string.countdown_next_part), stringResource(if (left.bars > 0) R.string.countdown_bars else R.string.countdown_beats, stringResource(phaseName(left.kind)), if (left.bars > 0) left.bars else left.beats), MaterialTheme.colorScheme.onSurface)
+                        Fact(stringResource(R.string.countdown_next_part), countdownWords(left), MaterialTheme.colorScheme.onSurface)
                     }
                 }
                 SongTrack(cues, duration, if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f, 0f, MaterialTheme.colorScheme.onSurface, goldInk(), round = true, Modifier.fillMaxWidth().padding(top = 8.dp).height(14.dp))
@@ -121,6 +121,7 @@ fun DjaiSheet(on: Boolean, neural: Boolean, trackId: String?, cues: List<io.gith
             Spacer(Modifier.height(16.dp))
             DjStrip()
             if (vm != null && trackId != null) {
+                BarCard(vm, trackId, playing, Modifier.padding(top = 18.dp))
                 CuePad(vm, trackId, cues, duration, voiceMs, Modifier.padding(top = 18.dp))
                 LoopPad(vm, trackId, Modifier.padding(top = 18.dp))
             }

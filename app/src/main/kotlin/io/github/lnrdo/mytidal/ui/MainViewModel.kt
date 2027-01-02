@@ -512,6 +512,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         })
     }
 
+    /** The listener says that the beat at [ms] is the first of its bar. */
+    fun markOne(trackId: String, ms: Double) = viewModelScope.launch { app.beats.mark(trackId, ms) }
+    /** Takes back every mark of the listener in a song. */
+    fun clearOnes(trackId: String) = viewModelScope.launch { app.beats.clearMarks(trackId) }
+
     fun seek(position: Long) { controller?.seekTo(position.coerceAtLeast(0)) }
     fun next() {
         controller?.let { player ->

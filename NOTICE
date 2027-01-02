@@ -3,3 +3,7 @@ Copyright 2026 @lnrd.o
 Based on OpenTune, Copyright 2026 yyan115
 
 This product is licensed under the Apache License, Version 2.0. See LICENSE.
+
+This product includes Beat This! (small0), Copyright (c) 2024 Institute of Computational Perception, JKU Linz, Austria, under the MIT License, YAMNet by Google under the Apache License 2.0, and ONNX Runtime, Copyright (c) Microsoft Corporation, under the MIT License.
+
+The separation models (Spleeter, Open-Unmix, SCNet) and the genre model (Discogs-EffNet) are downloaded on request, each under its own licence. All the notices are in app/src/main/assets/licenses, and the studies that D'JAI was built on are listed in docs/papers.

@@ -12,4 +12,10 @@ OpenTune uses these open source components.
 | Guava | [Google](https://github.com/google/guava) | Apache-2.0 |
 | DM Sans | [DM Fonts](https://github.com/googlefonts/dm-fonts) | OFL-1.1 |
 | JetBrains Mono | [JetBrains](https://github.com/JetBrains/JetBrainsMono) | OFL-1.1 |
-| Discogs-EffNet, the optional genre model | [Music Technology Group, UPF](https://essentia.upf.edu/models.html) | CC BY-NC-SA 4.0 |
+| ONNX Runtime | [Microsoft](https://github.com/microsoft/onnxruntime) | MIT |
+| Beat This! | [Institute of Computational Perception, JKU Linz](https://github.com/CPJKU/beat_this) | MIT |
+| YAMNet | [Google](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) | Apache-2.0 |
+| Spleeter | [Deezer](https://github.com/deezer/spleeter) | MIT |
+| Open-Unmix | [Inria](https://github.com/sigsep/open-unmix-pytorch) | MIT |
+| SCNet | [starrytong](https://github.com/starrytong/SCNet) | MIT |
+| Discogs-EffNet | [Music Technology Group, UPF](https://essentia.upf.edu/models.html) | CC BY-NC-SA 4.0 |

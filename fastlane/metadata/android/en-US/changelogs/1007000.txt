@@ -1,0 +1,2 @@
+- D'JAI counts the bars over the whole song instead of guessing them from its last seconds, so the 2 is no longer taken for the 1 after a pickup, a break or a cut. It keeps every beat, and follows songs that speed up or slow down.
+- The player says which part of the song is playing, what comes next and in how many bars, with a dot for each beat, in all six designs. Appearance has a switch for it.

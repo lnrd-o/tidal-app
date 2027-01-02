@@ -1450,6 +1450,25 @@
     <string name="genre_pick_likely">Most likely (%1$d%% sure)</string>
     <string name="genre_pick_unsure">Not sure. It could be:</string>
     <string name="genre_maybe">%1$s?</string>
+    <string name="licenses_mit">MIT License</string>
+    <string name="credits_models">Models</string>
+    <string name="credits_studies">Studies</string>
+    <string name="credits_studies_text">D\'JAI was built on the ideas of these studies. Apart from the Beat This! network, no code or model of theirs is in the app.</string>
+    <!-- Authors, where it was published, and on a new line what was taken from it. -->
+    <string name="credits_study">%1$s · %2$s\n%3$s</string>
+    <string name="credit_use_beat_this">In the app. Hears the beats and the bars of each song.</string>
+    <string name="credit_use_yamnet">In the app. Hears the family of styles of a song.</string>
+    <string name="credit_use_discogs">Downloaded when you ask. Names the genre of a song.</string>
+    <string name="credit_use_stems">Downloaded when you ask. Separates a song into voice, drums, bass and the rest.</string>
+    <string name="study_beat_this">The network that D\'JAI listens with, and why the count of the bars needs help on top of it.</string>
+    <string name="study_explore_this">How sure the 1 is, weighed over every way to count the song.</string>
+    <string name="study_beatnet">Finding the pulse first and the bar after, and reading the whole song instead of counting live.</string>
+    <string name="study_beat_transformer">Listening apart to the kick, the snare, the bass and the harmony.</string>
+    <string name="study_structure_downbeat">The start of a part as a hint of where the 1 is.</string>
+    <string name="study_all_in_one">Parts of the song and bars that support each other.</string>
+    <string name="study_functions">The names of the parts that the player shows.</string>
+    <string name="study_sequencing">Changing songs only on a 1, and not in the middle of a voice.</string>
+    <string name="study_djmix">What DJs do in real mixes: phrases of 32 beats and small changes of tempo.</string>
     <string name="licenses_ccncsa">CC BY-NC-SA 4.0</string>
     <string name="cue_title">Cues</string>
     <string name="cue_auto">D\'JAI sets these by itself and mixes with them. Hold one to keep it or change it.</string>

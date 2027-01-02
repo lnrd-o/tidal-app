@@ -4,6 +4,27 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.7.0] - 2027-01-02
+
+### Added
+
+- D'JAI counts the bars over the whole song instead of guessing them from its last seconds, so the 2 is no longer taken for the 1 after a pickup, a break or a cut. It keeps every beat, and follows songs that speed up or slow down.
+- The player says which part of the song is playing, what comes next and in how many bars, with a dot for each beat, in all six designs. Appearance has a switch for it.
+- This is the 1: the D'JAI window counts the bar live, says how sure it is, and has a button to correct it. Your correction always wins, is never changed by a new analysis, and is in the backup.
+- Licenses lists the models of the app, with what each one does, and the studies that D'JAI was built on.
+
+### Changed
+
+- A song that you put next by hand is analysed before any other, and interrupts the one being read.
+- D'JAI now reads whole songs for everyone, on any network. Who had turned this off finds it on again; it can be turned off in the settings of D'JAI.
+- When the 1 is not sure, D'JAI makes a soft mix, without the two basses at once and never a golden one.
+- Cues, loops, parts and mixes all read the same beats.
+- A release that is only a test is never offered as an update.
+
+### Removed
+
+- The backspin, or scratch. Songs that are far apart are left with an echo.
+
 ## [1.6.0] - 2027-01-01
 
 ### Added

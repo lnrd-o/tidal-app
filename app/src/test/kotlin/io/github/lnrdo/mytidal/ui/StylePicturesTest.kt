@@ -48,7 +48,7 @@ import java.io.File
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @RunWith(ParameterizedRobolectricTestRunner::class)
 class StylePicturesTest(private val name: String) {
-    @get:Rule(order = 0) val screen = object : org.junit.rules.ExternalResource() { override fun before() = RuntimeEnvironment.setQualifiers(if (name.startsWith("look") || name.startsWith("djai")) "w411dp-h1700dp-port-hdpi" else "w411dp-h891dp-port-hdpi") }
+    @get:Rule(order = 0) val screen = object : org.junit.rules.ExternalResource() { override fun before() = RuntimeEnvironment.setQualifiers(if (name.startsWith("look") || name.startsWith("djai") || name.startsWith("credits")) "w411dp-h1700dp-port-hdpi" else "w411dp-h891dp-port-hdpi") }
     @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
     private val folder = System.getProperty("pictures")?.let { File(it).apply { mkdirs() } }
 
@@ -98,6 +98,7 @@ class StylePicturesTest(private val name: String) {
                     for (style in row) Column(Modifier.weight(1f)) { Text(style.id, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp); SpectrumPreview(style, false, MaterialTheme.colorScheme.primary, Modifier.fillMaxSize()) }
                 }
             }
+            name.startsWith("credits") -> LicencesPage {}
             name.startsWith("look") -> LookPage(AppState(settings = Settings(design = "glass")), vm)
             else -> {
                 val cues = listOf(Cue(CueKind.INTRO, 0), Cue(CueKind.VERSE, 22_000), Cue(CueKind.CHORUS, 58_000), Cue(CueKind.VERSE, 92_000), Cue(CueKind.BUILD, 118_000), Cue(CueKind.DROP, 134_000), Cue(CueKind.OUTRO, 190_000))
@@ -120,7 +121,7 @@ class StylePicturesTest(private val name: String) {
     }
 
     companion object {
-        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}") fun names() = (LyricStyle.entries.map { "lyric-${it.id}" } + listOf("visuals-0", "visuals-1", "visuals-2", "visuals-0-light", "visuals-1-light", "visuals-2-light", "look-dark", "look-light", "djai-mix-dark", "djai-idle-dark", "djai-mix-light"))
+        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}") fun names() = (LyricStyle.entries.map { "lyric-${it.id}" } + listOf("visuals-0", "visuals-1", "visuals-2", "visuals-0-light", "visuals-1-light", "visuals-2-light", "look-dark", "credits-dark", "look-light", "djai-mix-dark", "djai-idle-dark", "djai-mix-light"))
             .filter { System.getProperty("only") == null || Regex(System.getProperty("only")!!).containsMatchIn(it) }
     }
 }

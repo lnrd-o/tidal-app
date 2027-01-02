@@ -19,3 +19,6 @@ test-results/
 __pycache__/
 tools/bench/models/
 bench-results/
+
+# The studies themselves have authors and licences of their own: only our notes are in the repository.
+docs/papers/*.pdf

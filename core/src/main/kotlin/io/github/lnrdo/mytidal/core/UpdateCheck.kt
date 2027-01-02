@@ -12,11 +12,11 @@ data class ReleaseNotice(
 
 /** Finds out whether a newer release exists, from the list of releases that GitHub returns. */
 object UpdateCheck {
-    /** The newest release in [json] that is not a draft, or null when the list holds none. */
+    /** The newest release in [json] that is neither a draft nor a prerelease, or null when the list holds none. */
     fun newest(json: String): ReleaseNotice? {
         val releases = runCatching { JSONArray(json) }.getOrNull() ?: return null
         return (0 until releases.length()).map(releases::getJSONObject)
-            .filter { !it.optBoolean("draft") && it.optString("tag_name").isNotBlank() && it.optString("html_url").isNotBlank() }
+            .filter { !it.optBoolean("draft") && !it.optBoolean("prerelease") && it.optString("tag_name").isNotBlank() && it.optString("html_url").isNotBlank() }
             .map { notice(it) }
             .filter { parts(it.version) != null }
             .maxWithOrNull { a, b -> compare(parts(a.version)!!, parts(b.version)!!) }

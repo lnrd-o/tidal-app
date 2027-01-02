@@ -32,15 +32,23 @@ class UpdateCheckTest {
         assertFalse(UpdateCheck.isNewer("0.7.0", "0.8.0+build5"))
         val json = """[
             {"tag_name":"v0.7.1-rc1","html_url":"https://example.com/rc","draft":false,"prerelease":true},
-            {"tag_name":"v0.7.0","html_url":"https://example.com/0.7.0","draft":false,"prerelease":true}]"""
+            {"tag_name":"v0.7.0","html_url":"https://example.com/0.7.0","draft":false,"prerelease":false}]"""
         assertEquals("0.7.0", UpdateCheck.newest(json)?.version)
+    }
+
+    @Test fun aPrereleaseIsNotOfferedWhateverItsName() {
+        val json = """[
+            {"tag_name":"v1.7.0","html_url":"https://example.com/1.7.0","draft":false,"prerelease":true},
+            {"tag_name":"v1.6.0","html_url":"https://example.com/1.6.0","draft":false,"prerelease":false}]"""
+        assertEquals("1.6.0", UpdateCheck.newest(json)?.version)
+        assertNull(UpdateCheck.newest("""[{"tag_name":"v1.7.0","html_url":"https://example.com/1.7.0","draft":false,"prerelease":true}]"""))
     }
 
     @Test fun theNewestReleaseWinsWhateverTheOrderOfTheList() {
         val json = """[
-            {"tag_name":"v0.6.0","html_url":"https://example.com/0.6.0","draft":false,"prerelease":true},
-            {"tag_name":"v0.6.2","html_url":"https://example.com/0.6.2","draft":false,"prerelease":true},
-            {"tag_name":"v0.6.1","html_url":"https://example.com/0.6.1","draft":false,"prerelease":true}]"""
+            {"tag_name":"v0.6.0","html_url":"https://example.com/0.6.0","draft":false,"prerelease":false},
+            {"tag_name":"v0.6.2","html_url":"https://example.com/0.6.2","draft":false,"prerelease":false},
+            {"tag_name":"v0.6.1","html_url":"https://example.com/0.6.1","draft":false,"prerelease":false}]"""
         assertEquals(ReleaseNotice("0.6.2", "https://example.com/0.6.2"), UpdateCheck.newest(json))
     }
 

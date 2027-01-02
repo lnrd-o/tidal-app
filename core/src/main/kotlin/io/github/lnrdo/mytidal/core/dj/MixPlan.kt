@@ -48,8 +48,15 @@ data class MixPlan(
     val exit: Spot? = null, val entry: Spot? = null,
     /** True when the incoming song keeps its pitch while its tempo is moved. See [KeyLock]. */
     val keyLock: Boolean = false,
+    /** The gain of the incoming song while the other is heard, so that it is as loud as that. It goes back to one while the other leaves. */
+    val trim: Double = 1.0,
+    /** True when both songs sing and have no stems: the middle of the one that comes in, where a voice is, then waits for the change, and that of the other goes at once. */
+    val apart: Boolean = false,
 ) {
     val beats: Int get() = blendBeats + tailBeats
+
+    /** Whether the mix may begin on a phone that can keep the pitch, or cannot ([locked]): a tempo that is moved far is only right with the pitch kept. */
+    fun startsWith(locked: Boolean) = locked || !keyLock || abs(speedIncoming - 1.0) <= MixPlanner.MAX_TEMPO_CHANGE + 1e-9
 
     /** How long the incoming song takes to go back to its own tempo once the other is gone, in frames of the output: 16 beats for a small change, up to 64 for the largest. */
     val releaseFrames: Int get() = MixSync.releaseFrames(speedIncoming, lengthOut.toDouble() / beats.coerceAtLeast(1))
@@ -94,20 +101,27 @@ object MixCurves {
         g[0] = out; g[1] = out; g[2] = out; g[3] = inn; g[4] = inn; g[5] = inn
     }
 
-    /** Fills [g] with six gains: outgoing low, mid, high, then incoming low, mid, high. */
+    /** How far the one song has given way to the other at the swap, for the middle and the top. */
+    private const val MEET = 0.56
+
+    /**
+     * Fills [g] with six gains: outgoing low, mid, high, then incoming low, mid, high. The middle and the top go over with the same power all through and without a corner
+     * anywhere, so that the mix is never louder or softer than the songs. The bass goes over in [swapWidth], and is the new one's alone when the swap comes, on the one.
+     */
     fun gains(u: Double, swap: Double, g: DoubleArray, swapWidth: Double = SWAP_WIDTH) {
         val s = swap.coerceIn(0.2, 0.8)
         val progress = u.coerceIn(0.0, 1.0)
-        val inLow = smooth((progress - s) / swapWidth + 0.5)
-        val rise = if (progress < s) sin(PI / 2 * progress / s) else 1.0
-        val riseHigh = if (progress < s) sin(PI / 2 * ((progress - 0.15 * s) / (0.85 * s)).coerceIn(0.0, 1.0)) else 1.0
-        val fall = if (progress < s) 0.0 else ((progress - s) / (1 - s)).coerceIn(0.0, 1.0)
-        g[0] = 1.0 - inLow
-        g[1] = if (progress < s) 1.0 - 0.35 * rise else 0.65 * cos(PI / 2 * fall)
-        g[2] = if (progress < s) 1.0 - 0.3 * riseHigh else 0.7 * cos(PI / 2 * (fall / 0.7).coerceIn(0.0, 1.0))
-        g[3] = inLow
-        g[4] = rise
-        g[5] = riseHigh
+        val low = smooth((progress - s) / swapWidth + 1.0)
+        val fall = ((progress - s) / (1 - s)).coerceIn(0.0, 1.0)
+        val middle = PI / 2 * if (progress < s) MEET * smooth(progress / s) else MEET + (1 - MEET) * smooth(fall)
+        val top = PI / 2 * if (progress < s) MEET * smooth((progress / s - 0.15) / 0.85) else MEET + (1 - MEET) * smooth(fall / 0.7)
+        // Two basses are partly alike, as their kicks are on each other: between the same power and the same sum.
+        g[0] = if (low >= 1.0) 0.0 else Math.pow(1.0 - low, 0.75)
+        g[1] = cos(middle)
+        g[2] = cos(top)
+        g[3] = if (low <= 0.0) 0.0 else Math.pow(low, 0.75)
+        g[4] = sin(middle)
+        g[5] = sin(top)
     }
 
     private const val LOW_START_HZ = 250.0
@@ -137,7 +151,7 @@ object MixCurves {
     fun highpassAt(closed: Double) = HIGH_START_HZ * Math.pow(HIGH_END_HZ / HIGH_START_HZ, closed)
     fun lowpassAt(open: Double) = LOW_START_HZ * Math.pow(LOW_END_HZ / LOW_START_HZ, open)
 
-    private fun smooth(x: Double): Double { val t = x.coerceIn(0.0, 1.0); return t * t * (3 - 2 * t) }
+    fun smooth(x: Double): Double { val t = x.coerceIn(0.0, 1.0); return t * t * (3 - 2 * t) }
 }
 
 /**
@@ -160,6 +174,9 @@ class TrackSummary(
 
     /** The same song with another beat grid, for a mix at half or double time. */
     fun withBeat(grid: BeatAnalysis?) = TrackSummary(grid, camelot, energy, origin, cues, swing, genre, genreSure)
+
+    /** The same song in another key. */
+    fun withKey(camelot: String?) = if (camelot == this.camelot) this else TrackSummary(beat, camelot, energy, origin, cues, swing, genre, genreSure)
 
     /** The same song with other cues. */
     fun withCues(cues: List<CueMark>) = TrackSummary(beat, camelot, energy, origin, cues, swing, genre, genreSure)
@@ -233,9 +250,12 @@ object MixPlanner {
     /** What a song of which nothing is known loses in the ranking, and what the song that it leads to adds. */
     const val UNKNOWN_PENALTY = 0.15
     const val ONWARD_WEIGHT = 0.10
-    /** Two grooves further apart than this (in beats) are not locked on the beat, and those apart by more than [GROOVE_LONG] get the short blend. */
-    const val GROOVE_CLASH = 0.10
-    const val GROOVE_LONG = 0.06
+    /**
+     * Two grooves further apart than this (in beats) are not locked on the beat, and those apart by more than [GROOVE_LONG] get the short blend. Only a full shuffle against
+     * straight eighths, a sixth of a beat, is kept apart: at less the kicks still meet, and songs whose kicks could meet sound worse when they do not.
+     */
+    const val GROOVE_CLASH = 0.15
+    const val GROOVE_LONG = 0.10
     const val MIN_CONFIDENCE = 0.3f
     /** How far a song is moved from its tempo when its pitch moves with it, and how far when it keeps its pitch. */
     const val MAX_TEMPO_CHANGE = 0.06
@@ -243,7 +263,7 @@ object MixPlanner {
     /** Two tracks further apart than this on the energy scale of 1 to 10 are not matched on the beat. */
     const val MAX_ENERGY_GAP = 4.5
     /** Within this gap the long, 32-beat blend feels natural. */
-    const val LONG_BLEND_GAP = 2.5
+    const val LONG_BLEND_GAP = 3.5
     /** A mix at half or double time needs grids at least this sure, and its tempo counts for this share of a mix at the same tempo. */
     const val OCTAVE_CONFIDENCE = 0.45f
     const val OCTAVE_SCORE = 0.85
@@ -347,7 +367,7 @@ object MixPlanner {
 object MixScheduler {
     const val LEAD_SECONDS = 2.5
     const val TAIL_SECONDS = 1.5
-    const val SOFT_SECONDS = 8.0
+    const val SOFT_SECONDS = 10.0
     const val PHRASE_BEATS = 32
     const val TAIL_BEATS = 16
     /** An incoming drop is only used when its entry has been decoded this many seconds before the mix reads it. */

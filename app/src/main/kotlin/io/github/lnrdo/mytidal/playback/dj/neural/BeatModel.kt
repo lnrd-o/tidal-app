@@ -162,7 +162,11 @@ object BeatModel {
             addConfigEntry("ep.context_embed_mode", "1")
             addConfigEntry("ep.context_file_path", cached.path)
         }
-        return env.createSession(model(context), build)
+        val built = env.createSession(model(context), build)
+        // The session that builds the graph keeps all that it took to build it, about a gigabyte. The graph is in the file now: one that only reads it takes its place.
+        if (!cached.exists()) return built
+        built.close()
+        return runCatching { env.createSession(cached.path, options(on)) }.getOrElse { cached.delete(); throw it }
     }
 
     /** The network's chance of a beat and of a downbeat, as logits, for one window of 1500 frames of 128 values. */

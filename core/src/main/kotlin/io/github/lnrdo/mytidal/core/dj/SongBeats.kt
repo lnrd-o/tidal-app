@@ -114,6 +114,31 @@ class SongBeats(
         return LocalGrid(anchor, period, inBar(centre), perBar, error / n, c / n)
     }
 
+    /** The length of a beat in a song that keeps its tempo all through, as most that are made with a machine do, or null in one that does not. */
+    private val steady: Double? by lazy {
+        val periods = (16 until size - 16 step 8).mapNotNull { gridAt(timeMs(it))?.periodMs }.sorted()
+        if (periods.size < 12) return@lazy null
+        val middle = periods[periods.size / 2]
+        middle.takeIf { periods.count { abs(it / middle - 1) < STEADY } >= .8 * periods.size }
+    }
+
+    /**
+     * Where to read the grid for [ms]: there, or, when the beats there run at another tempo than a song that is else steady, at the nearest place where they do not. An
+     * intro without drums is misheard like that, and a grid of it would put the next song out of step.
+     */
+    private fun readAt(ms: Double, reach: Int): Double {
+        val beat = steady ?: return ms
+        fun off(at: Double) = gridAt(at, reach)?.let { abs(it.periodMs / beat - 1) } ?: 0.0
+        if (off(ms) < 2.5 * STEADY) return ms
+        val centre = nearest(ms)
+        for (d in 4 until size step 4) for (i in intArrayOf(centre + d, centre - d)) if (i in reach until size - reach && off(timeMs(i)) < STEADY) {
+            // A little further on, so that none of the beats that were misheard is among those that are read.
+            val clear = if (i > centre) i + reach else i - reach
+            return timeMs(if (clear in reach until size - reach && off(timeMs(clear)) < STEADY) clear else i)
+        }
+        return ms
+    }
+
     /** The one nearest to [ms], in milliseconds, or null when no bar begins within [within] of it. */
     fun oneNear(ms: Double, within: Double = Double.MAX_VALUE): Double? {
         val after = nextOne(ms)
@@ -141,15 +166,21 @@ class SongBeats(
      * confidence that the planner makes a soft blend, without the basses on top of each other and without loops.
      */
     fun analysis(ms: Double, zeroFrame: Double, rate: Int, reach: Int = 16): BeatAnalysis? {
-        val g = gridAt(ms, reach) ?: return null
+        val g = gridAt(readAt(ms, reach), reach) ?: return null
         val sure = g.confidence >= SURE
         return BeatAnalysis(g.bpm, g.periodMs * rate / 1000.0, zeroFrame + g.anchorMs * rate / 1000.0, g.anchorInBar, (if (sure) maxOf(.6, g.confidence) else UNSURE).toFloat(), perBar, sure)
     }
 
     /** The first beat of the phrase of eight bars that the beats at [ms] belong to, on the straight grid of that place and in the same frames as [analysis]. */
     fun phraseFrame(ms: Double, zeroFrame: Double, rate: Int, reach: Int = 16): Double? {
-        val g = gridAt(ms, reach) ?: return null
-        return if (phraseAt < 0) null else zeroFrame + (g.anchorMs + (phraseAt - nearest(ms)) * g.periodMs) * rate / 1000.0
+        val at = readAt(ms, reach)
+        val g = gridAt(at, reach) ?: return null
+        if (phraseAt < 0) return null
+        // On the straight grid the phrase begins on a one, also when the beats in between were not counted right.
+        var away = phraseAt - nearest(at)
+        val over = Math.floorMod(g.anchorInBar + away, perBar)
+        if (at != ms) away += if (over * 2 <= perBar) -over else perBar - over
+        return zeroFrame + (g.anchorMs + away * g.periodMs) * rate / 1000.0
     }
 
     /**
@@ -196,6 +227,8 @@ class SongBeats(
         /** A bar that is less sure than this is not built on. */
         const val SURE = .5
         private const val UNSURE = .2
+        /** Two stretches of a song whose beats differ by less than this are at the same tempo. */
+        private const val STEADY = .004
         private const val FORMAT = 1
 
         fun of(timesMs: DoubleArray, inBar: IntArray, confidence: DoubleArray, perBar: Int, phraseAt: Int = -1): SongBeats {

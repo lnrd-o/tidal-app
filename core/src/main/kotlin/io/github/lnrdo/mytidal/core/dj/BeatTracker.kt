@@ -152,6 +152,10 @@ class BeatAnalysis(
 /** Finds the tempo and the beat grid in an onset envelope with a comb filter: the grid that collects the most onset energy wins. */
 object BeatTracker {
     /** The kick must mark a new tempo with at least this much contrast, and with this many times the contrast of the old one, for the tempo to change. */
+    /** A tempo this near to that of the catalogue is the same one. */
+    private const val AGREED = 0.03
+    /** How strong the pulse at the tempo of the catalogue must be, against that of the tempo that was found. */
+    private const val HEARD = 0.55
     private const val KICK_MIN = 0.4
     private const val KICK_GAIN = 1.3
     private const val KICK_GAIN_THIRDS = 1.6
@@ -178,10 +182,12 @@ object BeatTracker {
         // The beats of a song are where its kick falls. The hats and the snares divide a beat, and they can make the tempo look double (or half), so when the
         // kick is known its pattern decides between a tempo and its double and half.
         val kickPrepared = if (kick != null && kick.size == envelope.size) prepare(kick, fps) else null
-        if (kickPrepared != null) bestBpm = followTheKick(kickPrepared, bestBpm, fps, minBpm, maxBpm)
+        // When the whole band and the catalogue name the same tempo, the kick has nothing to settle: a bass between the beats would only lead it astray.
+        val agreed = hintBpm != null && abs(bestBpm / hintBpm - 1.0) <= AGREED
+        if (kickPrepared != null && !agreed) bestBpm = followTheKick(kickPrepared, bestBpm, fps, minBpm, maxBpm)
         // A catalogue may give the tempo of the song. It settles which octave to take, and the listening confirms it: the tempo that is kept is always one that was
         // measured, and a catalogue that is far from every octave of it is not believed.
-        if (hintBpm != null) bestBpm = followTheCatalogue(e, kickPrepared, bestBpm, hintBpm, fps, minBpm, maxBpm)
+        if (hintBpm != null && !agreed) bestBpm = followTheCatalogue(e, kickPrepared, bestBpm, hintBpm, fps, minBpm, maxBpm)
 
         // Fine: within 1.5 percent of the coarse tempo in steps of 0.02 percent, with a finer phase.
         var bpmFine = bestBpm; var phase = 0.0; var peak = -1.0
@@ -192,6 +198,9 @@ object BeatTracker {
             if (s > peak) { peak = s; phase = p; bpmFine = candidate }
             candidate += step
         }
+
+        // Silence has no beat, and neither has a sound without a single onset: every tempo is then as good as the next.
+        if (peak <= 0.0) return null
 
         val period = 60.0 * fps / bpmFine
         // Confidence: how far the best grid stands above the average grid of the same tempo.
@@ -232,12 +241,27 @@ object BeatTracker {
     private fun followTheCatalogue(e: FloatArray, kick: FloatArray?, bpm: Double, hint: Double, fps: Double, minBpm: Double, maxBpm: Double): Double {
         if (hint < 40.0 || hint > 250.0) return bpm
         val target = doubleArrayOf(0.5, 1.0, 2.0).map { bpm * it }.filter { it in minBpm..maxBpm }.minByOrNull { abs(ln(it / hint)) } ?: return bpm
-        if (target == bpm || abs(target / hint - 1.0) > CATALOGUE_TOLERANCE) return bpm
+        if (abs(target / hint - 1.0) > CATALOGUE_TOLERANCE) return heardAt(e, kick, hint, bpm, fps, minBpm, maxBpm) ?: bpm
+        if (target == bpm) return bpm
         val pulse = bestPhase(e, 60.0 * fps / target, 1.0).second
         val own = bestPhase(e, 60.0 * fps / bpm, 1.0).second
         if (pulse < 0.5 * own) return bpm
         if (kick != null && kickContrast(kick, target, fps) < 0.5 * kickContrast(kick, bpm, fps)) return bpm
         return target
+    }
+
+    /**
+     * The tempo of the music near that of the catalogue ([hint]), when the one that was found ([bpm]) is no octave of it: a syncopated intro can look like four to five
+     * or two to three. It must be there to hear: a pulse nearly as strong as the other, and with a kick, most of its weight on those beats.
+     */
+    private fun heardAt(e: FloatArray, kick: FloatArray?, hint: Double, bpm: Double, fps: Double, minBpm: Double, maxBpm: Double): Double? {
+        if (hint !in minBpm..maxBpm) return null
+        var best = hint; var top = -1.0; var at = hint * 0.98
+        while (at <= hint * 1.02) { val s = bestPhase(e, 60.0 * fps / at, 1.0).second; if (s > top) { top = s; best = at }; at += 0.25 }
+        val pulse = top / (bestPhase(e, 60.0 * fps / bpm, 1.0).second + 1e-9)
+        val drum = if (kick == null) null else bestPhase(kick, 60.0 * fps / best, 1.0).second / (bestPhase(kick, 60.0 * fps / bpm, 1.0).second + 1e-9)
+        // A kick that is clearly on those beats is enough. Else the whole band must be there too.
+        return best.takeIf { if (drum == null) pulse >= HEARD else drum >= 1.25 || (pulse >= HEARD && drum >= HEARD) }
     }
 
     /** The tempo, or its double, half or three to two, that the kick of the song marks the best. The one that is found stays unless another is clearly better. */
@@ -250,9 +274,19 @@ object BeatTracker {
             if (candidate < minBpm || candidate > maxBpm) continue
             val contrast = kickContrast(kick, candidate, fps)
             // The kick must be clear at the new tempo, and clearly clearer than at the one that was found.
-            if (contrast >= KICK_MIN && contrast > bestContrast * gain) { best = candidate; bestContrast = contrast }
+            if (contrast >= KICK_MIN && contrast > bestContrast * gain && ((factor != 1.5 && factor != 2.0 / 3.0) || ownsTheKick(kick, candidate, fps))) { best = candidate; bestContrast = contrast }
         }
         return best
+    }
+
+    /**
+     * Whether the kicks of the song fall on the beats of [bpm] and not at the thirds between them. A bass on the off-beats of a song at 128 puts a low note on every
+     * eighth, and a grid at 85 hits every third one of them: it looks clean, with nothing half way between its beats, but it leaves out two notes of three.
+     */
+    private fun ownsTheKick(kick: FloatArray, bpm: Double, fps: Double): Boolean {
+        val period = 60.0 * fps / bpm
+        val (phase, on) = bestPhase(kick, period, 1.0)
+        return max(comb(kick, phase + period / 3, period), comb(kick, phase + period * 2 / 3, period)) < 0.5 * on
     }
 
     /** Removes the slow average, so that only the peaks remain, and scales to a mean of 1. */

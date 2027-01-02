@@ -66,6 +66,7 @@ class DeckAnalyzer(
     @Volatile var swing: Double? = null
         private set
     private var swingTick = 0
+    private val swings = io.github.lnrdo.mytidal.core.dj.SwingKeeper()
     private val keeper = io.github.lnrdo.mytidal.core.dj.BarKeeper()
 
     /** Keep the whole song, brought to 22.05 kHz, for the rhythm model. Set before [start]. */
@@ -105,7 +106,7 @@ class DeckAnalyzer(
     /** Starts the analysis again from [frame] of the ring, for a new track that began without a flush. */
     fun restart(frame: Long) { restartAt = frame }
 
-    private fun clearResults() { keeper.reset(); sections?.reset(); swing = null; swingTick = 0; hintLogged = false; firstHit = null; beat = null; key = null; origin = null; energyRecent = null; energyIntro = null; seconds = 0f }
+    private fun clearResults() { keeper.reset(); sections?.reset(); swing = null; swings.clear(); swingTick = 0; hintLogged = false; firstHit = null; beat = null; key = null; origin = null; energyRecent = null; energyIntro = null; seconds = 0f }
 
     private suspend fun loop() {
         var attached: PcmRing? = null
@@ -187,7 +188,7 @@ class DeckAnalyzer(
                 if (!hintLogged && octave > 0.03) { hintLogged = true; android.util.Log.w("OpenTune", "D'JAI tempo: the catalogue says %.1f, the music says %.1f".format(hint, found.bpm)) }
             }
             // The groove is read when it is not known, and now and then after that: it changes little within a song.
-            if (swing == null || ++swingTick % 4 == 0) Swing.measure(ring, found, hit ?: ring.oldest().toDouble())?.let { swing = it }
+            if (swing == null || ++swingTick % 4 == 0) Swing.measure(ring, found, hit ?: ring.oldest().toDouble())?.let { swings.add(it); swing = swings.value }
             // The origin is kept on the newest grid, so that the blocks of 32 beats stay true. It waits for the bar to be known, but not for long.
             val existing = origin
             if (existing == null) { if (hit != null && (found.barKnown || seconds >= 24f)) origin = BarFinder.origin(found, hit) }

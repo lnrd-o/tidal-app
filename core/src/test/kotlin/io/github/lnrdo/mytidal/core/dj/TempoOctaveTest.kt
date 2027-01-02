@@ -48,6 +48,11 @@ class TempoOctaveTest {
         return BeatTracker.analyze(tail, env.timeOf(first), rate, kick = if (withKick) env.lowTail(172 * 20) else null)
     }
 
+    @Test fun silenceHasNoTempo() {
+        org.junit.Assert.assertNull(BeatTracker.analyze(FloatArray(4000), 0.0, 44_100, kick = FloatArray(4000), hintBpm = 128.0))
+        org.junit.Assert.assertNull("nor a level that never changes", BeatTracker.analyze(FloatArray(4000) { 2f }, 0.0, 44_100))
+    }
+
     @Test fun aSlowSongWithBusyHatsIsNotFoundAtDouble() {
         for (bpm in listOf(78.0, 85.0, 92.0)) {
             val samples = groove(bpm, 30.0, setOf(0, 1, 2, 3), setOf(1, 3), hatsPerBeat = 4)
@@ -71,6 +76,34 @@ class TempoOctaveTest {
             val samples = groove(bpm, 30.0, setOf(0, 1, 2, 3), setOf(1, 3), hatsPerBeat = 2)
             assertEquals("$bpm bpm", bpm, analyze(samples, true)!!.bpm, bpm * 0.01)
         }
+    }
+
+    @Test fun aBassBetweenTheBeatsDoesNotMakeTwoThirdsOfTheTempo() {
+        for (bpm in listOf(124.0, 128.0, 130.0)) {
+            val samples = groove(bpm, 30.0, setOf(0, 1, 2, 3), setOf(1, 3), hatsPerBeat = 2)
+            // A low note on every off-beat, as loud as the kick and as short: what most dance music does.
+            val period = 60.0 / bpm * rate; var at = 0.2 * rate + period / 2
+            while (at < samples.size) { for (i in 0 until (0.14 * rate).toInt()) if (at.toInt() + i < samples.size) samples[at.toInt() + i] += 0.7f * exp(-i / (0.04f * rate)) * sin(2 * PI * 65.0 * i / rate).toFloat(); at += period }
+            for (seconds in listOf(10, 20)) {
+                val part = samples.copyOf(seconds * rate)
+                assertEquals("$bpm bpm, $seconds s", bpm, analyze(part, true)!!.bpm, bpm * 0.01)
+                assertEquals("$bpm bpm, $seconds s, with the catalogue", bpm, analyzeWithHint(part, bpm + 1)!!.bpm, bpm * 0.01)
+            }
+        }
+    }
+
+    @Test fun aSyncopatedIntroIsReadAtTheTempoOfTheCatalogue() {
+        // Stabs on every fifth sixteenth over a soft kick: the loudest pulse is at four fifths of the tempo.
+        val bpm = 130.0; val samples = groove(bpm, 12.0, setOf(0, 1, 2, 3), emptySet(), hatsPerBeat = 1, hat = .2f)
+        val sixteenth = 15.0 / bpm * rate; var at = 0.2 * rate
+        while (at < samples.size) { for (i in 0 until 3000) if (at.toInt() + i < samples.size) { samples[at.toInt() + i] += .4f * exp(-i / 700f) * sin(2 * PI * 1500.0 * i / rate).toFloat() }; at += 5 * sixteenth }
+        println("syncopated: alone ${analyzeWithHint(samples, null)!!.bpm}, with the catalogue ${analyzeWithHint(samples, 130.4)!!.bpm}")
+        assertEquals(bpm, analyzeWithHint(samples, 130.4)!!.bpm, 1.3)
+    }
+
+    @Test fun aCatalogueThatIsWrongByAThirdOrAFifthIsNotBelieved() {
+        val samples = groove(128.0, 20.0, setOf(0, 1, 2, 3), setOf(1, 3), hatsPerBeat = 2)
+        for (wrong in listOf(85.3, 96.0, 102.4, 110.0, 160.0, 170.7)) assertEquals("the catalogue says $wrong", 128.0, analyzeWithHint(samples, wrong)!!.bpm, 1.3)
     }
 
     @Test fun withoutAKickTheTempoIsLeftAsFound() {

@@ -38,7 +38,12 @@ class FastAnalysisSink(private val slot: Int) : AudioSink {
 
     override fun supportsFormat(format: Format): Boolean = pcm(format)
 
-    override fun getFormatSupport(format: Format): Int = if (pcm(format)) AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY else AudioSink.SINK_FORMAT_UNSUPPORTED
+    /** Sixteen bits are all that an analysis needs, and every decoder gives them right. Other samples are taken when a file has them, but are never asked for. */
+    override fun getFormatSupport(format: Format): Int = when {
+        !pcm(format) -> AudioSink.SINK_FORMAT_UNSUPPORTED
+        format.pcmEncoding == C.ENCODING_PCM_16BIT -> AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY
+        else -> AudioSink.SINK_FORMAT_SUPPORTED_WITH_TRANSCODING
+    }
 
     override fun getCurrentPositionUs(sourceEnded: Boolean): Long =
         if (startUs == C.TIME_UNSET) AudioSink.CURRENT_POSITION_NOT_SET else startUs + frames * 1_000_000L / sampleRate

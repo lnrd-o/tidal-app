@@ -115,7 +115,22 @@ class BarEvidence(
 }
 
 /** What [BarTracker] found: every beat of the song, and the places where the count had to be changed, with the reason. */
-class BarTrack(val beats: SongBeats, val reasons: Map<Int, String>)
+class BarTrack(val beats: SongBeats, val reasons: Map<Int, String>) {
+    /**
+     * How far the ones after the change at beat [at] lie from those before it, in beats of [periodMs]: 0 when the bars go on in the same place, because the change
+     * makes up for a beat that was heard twice or not at all, and 1, 2 or 3 when the count really moved. The places are compared over up to [bars] bars each way.
+     */
+    fun moved(at: Int, periodMs: Double, bars: Int = 8): Double? {
+        val ones = (0 until beats.size).filter { beats.inBar(it) == 0 }
+        val before = ones.filter { it < at }.takeLast(bars); val after = ones.filter { it >= at }.take(bars)
+        if (before.size < 2 || after.size < 2) return null
+        val bar = beats.perBar * periodMs; val origin = beats.timeMs(before.last())
+        // The mean place in the bar, on a circle, so that a place just before the one and one just after it do not meet half way.
+        fun place(list: List<Int>): Double { var x = 0.0; var y = 0.0; for (i in list) { val a = (beats.timeMs(i) - origin) / bar * 2 * Math.PI; x += kotlin.math.cos(a); y += kotlin.math.sin(a) }; return kotlin.math.atan2(y, x) }
+        val turn = (place(after) - place(before)) / (2 * Math.PI) * beats.perBar
+        return turn - kotlin.math.floor(turn / beats.perBar + .5 / beats.perBar) * beats.perBar
+    }
+}
 
 /**
  * Counts the beats of a whole song, and keeps the count.

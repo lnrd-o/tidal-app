@@ -72,7 +72,8 @@ class TapWriter(private val slot: Int) {
         C.ENCODING_PCM_16BIT -> buffer.getShort(at) * (1f / 32768f)
         C.ENCODING_PCM_24BIT -> ((buffer.get(at + 2).toInt() shl 16) or ((buffer.get(at + 1).toInt() and 0xFF) shl 8) or (buffer.get(at).toInt() and 0xFF)) * (1f / 8388608f)
         C.ENCODING_PCM_32BIT -> buffer.getInt(at) * (1f / 2147483648f)
-        else -> buffer.getFloat(at)
+        // A sample that is no number, or far from any sound, would spoil all that is worked out after it.
+        else -> buffer.getFloat(at).let { if (it > -8f && it < 8f) it else 0f }
     }
 
     companion object {

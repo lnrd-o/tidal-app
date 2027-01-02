@@ -72,7 +72,7 @@ class Preprocessor(
                 val request = job.item
                 val result = try { run(request, DjMix.ANALYSIS_SLOT + w) { enabled() && comfortable() && !work.shouldYield(job) } } catch (stop: kotlinx.coroutines.CancellationException) { throw stop } catch (error: Exception) {
                     android.util.Log.w("OpenTune", "D'JAI could not prepare ${request.title}", error); PreprocessResult(request.title, false, null, null, emptyList())
-                }
+                } catch (full: OutOfMemoryError) { android.util.Log.w("OpenTune", "no room to prepare ${request.title}"); PreprocessResult(request.title, false, null, null, emptyList()) }
                 if (result == null) { work.putBack(job); continue }
                 work.done(job)
                 if (loud.remove(request.id)) DjMix.preprocessResults.tryEmit(result)
@@ -124,7 +124,10 @@ class Preprocessor(
             var beats: io.github.lnrdo.mytidal.core.dj.SongBeats? = null
             var summary = TrackSummary(beat, key?.camelot, analyzer.energyIntro ?: analyzer.energyRecent, analyzer.origin, swing = analyzer.swing)
             // The rhythm model reads the whole song: its tempo is kept, and it settles the octave of the tempo that the listening found.
-            val heard = if (context != null && (accelerator != null || wantGenre)) analyzer.collected() else null
+            val heard = if (context != null && (accelerator != null || wantGenre))
+                // A long song takes tens of megabytes. Without room for them it is left at what the listening found, and the app goes on.
+                try { kotlinx.coroutines.withContext(DjMix.analysisDispatcher) { analyzer.collected() } } catch (full: OutOfMemoryError) { android.util.Log.w("OpenTune", "no room to keep all of ${request.title}"); null }
+            else null
             // The style of the song: the genre model listens to the same audio, and the style family is kept with the song.
             if (heard != null && wantGenre && context != null) {
                 val song = kotlinx.coroutines.withContext(DjMix.analysisDispatcher) { io.github.lnrdo.mytidal.playback.dj.neural.GenreModel.hear(context, request.id, heard, io.github.lnrdo.mytidal.core.dj.neural.LogMel.SAMPLE_RATE, genreOnGpu()) }
@@ -143,7 +146,9 @@ class Preprocessor(
                         runCatching { BarTracker.track(answer.beatCurve, answer.downCurve, audio, rate, words?.map { it.timeMs / 1000.0 }?.toDoubleArray()) }.onFailure { android.util.Log.w("OpenTune", "D'JAI could not count ${request.title}", it) }.getOrNull()
                     }
                     if (counted != null) {
-                        counted.reasons.forEach { (at, why) -> android.util.Log.i("OpenTune", "D'JAI count of %s changes at %.1f s: %s".format(request.title, counted.beats.timeMs(at) / 1000, why)) }
+                        counted.reasons.forEach { (at, why) -> 
+                            val moved = (beat?.bpm?.let { b -> listOf(b, b * 1.5, b * 2, b / 2).minByOrNull { kotlin.math.abs(it - (found?.bpm ?: b)) } })?.let { counted.moved(at, 60_000 / it) }
+                            android.util.Log.i("OpenTune", "D'JAI count of %s changes at %.1f s, the one moves by %s beats: %s".format(request.title, counted.beats.timeMs(at) / 1000, moved?.let { "%.1f".format(it) } ?: "?", why)) }
                         beats = library.record(request.id, counted.beats, ticket) ?: library.peek(request.id)
                     }
                 }
@@ -169,6 +174,9 @@ class Preprocessor(
                 if (took > 0) duration.toDouble() / took else 0.0))
             learn(request.id, summary, analyzer.rate)
             if (cues.isNotEmpty()) saveCues(request.id, cues)
+            val bar = beats?.bpm?.let { b -> 60.0 / b * beats.perBar }
+            android.util.Log.i("OpenTune", "D'JAI parts of %s (%s, %.1f BPM): %s".format(request.title, if (words.isNullOrEmpty()) "no words" else "with words", beats?.bpm ?: 0.0,
+                io.github.lnrdo.mytidal.core.dj.SongPhases.build(cues, duration).joinToString { p -> "${p.kind} ${p.startMs / 1000}s" + (bar?.let { " %.1f bars".format((p.endMs - p.startMs) / 1000.0 / it) } ?: "") }))
             return PreprocessResult(request.title, true, summary.beat?.bpm, key?.camelot, cues)
         } finally {
             analyzer.stop()

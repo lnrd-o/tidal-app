@@ -116,6 +116,10 @@ object RhythmStore {
         return incoming.answers.size
     }
 
+    /** Forgets what the network found, but for the songs whose tempo the listener confirmed. The answers stay. */
+    @Synchronized
+    fun dropHeard() { entries.values.removeAll { it.confirmedBpm == null }; save(); publish() }
+
     /** Forgets the answers and the training. What the network found in each song stays. */
     @Synchronized
     fun forgetAnswers() {

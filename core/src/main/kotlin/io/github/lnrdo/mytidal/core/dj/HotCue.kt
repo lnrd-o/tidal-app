@@ -25,14 +25,14 @@ object HotCues {
     /** How long it is from [nowMs] to the next part of the song, by its tempo, or null when nothing comes or the tempo is not known. */
     fun countdown(cues: List<Cue>, nowMs: Long, bpm: Double?, beatsPerBar: Int = 4): Countdown? {
         if (bpm == null || bpm <= 0) return null
-        val next = cues.filter { it.kind != CueKind.START && it.kind != CueKind.END && it.atMs > nowMs }.minByOrNull { it.atMs } ?: return null
+        val next = SongPhases.next(cues, nowMs) ?: return null
         val beats = ceil((next.atMs - nowMs) * bpm / 60_000.0 - 1e-6).toInt()
         return count(next.kind, beats, beatsPerBar)
     }
 
     /** The same, counted on the real beats of the song, so that it stays right when the song speeds up or slows down. */
     fun countdown(cues: List<Cue>, nowMs: Long, song: SongBeats): Countdown? {
-        val next = cues.filter { it.kind != CueKind.START && it.kind != CueKind.END && it.atMs > nowMs }.minByOrNull { it.atMs } ?: return null
+        val next = SongPhases.next(cues, nowMs) ?: return null
         val beats = song.nearest(next.atMs.toDouble()) - song.beatAt(nowMs.toDouble())
         return if (song.size == 0) null else count(next.kind, beats.coerceAtLeast(1), song.perBar)
     }

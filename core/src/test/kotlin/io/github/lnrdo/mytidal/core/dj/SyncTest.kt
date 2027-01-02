@@ -128,6 +128,16 @@ class SyncTest {
         }
     }
 
+    @Test fun aTempoThatIsMovedFarNeedsThePitchKept() {
+        fun plan(speed: Double, lock: Boolean) = MixPlan(0, 1, 0.0, 0.0, rate, speed, MixKind.BEAT, 32, 16, 2 / 3.0, keyLock = lock)
+        assertTrue(plan(1.08, true).startsWith(true)); assertFalse("the phone got hot before it began", plan(1.08, true).startsWith(false)); assertFalse(plan(.93, true).startsWith(false))
+        assertTrue("within what a record does", plan(1.05, true).startsWith(false)); assertTrue(plan(1.05, false).startsWith(false))
+        // And planned again without it, such a pair is blended softly.
+        fun song(bpm: Double) = TrackSummary(BeatAnalysis(bpm, rate * 60 / bpm, 0.0, 0, .9f, 4, true), "8A", 7.0, 0.0)
+        assertEquals(MixKind.BEAT, MixPlanner.decide(song(120.0), song(129.0), rate, rate, maxTempo = MixPlanner.MAX_TEMPO_LOCKED).kind)
+        assertEquals(MixKind.SOFT, MixPlanner.decide(song(120.0), song(129.0), rate, rate).kind)
+    }
+
     @Test fun aMixThatIsStoppedHalfwayAlsoGoesBack() {
         val b = ring(50.0, f = tone(440.0))
         var last = 0.0

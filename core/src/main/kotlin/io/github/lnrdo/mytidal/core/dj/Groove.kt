@@ -20,6 +20,7 @@ object Swing {
     /** The window in which the off-beat eighth is looked for, as a position in the beat. Sixteenths at 0.25 and 0.75 are left out. */
     private const val FROM = 0.40
     private const val TO = 0.70
+    private const val EARLIEST = 0.47
     /** The off-beats must hold at least this share of the onsets of the high band, or the song has no hats to read. */
     private const val MIN_SHARE = 0.12
 
@@ -59,6 +60,8 @@ object Swing {
         var peak = from; var mass = 0.0
         for (bin in from..to) { mass += histogram[bin]; if (histogram[bin] > histogram[peak]) peak = bin }
         if (mass / total < MIN_SHARE) return null
+        // A peak at the edge is the side of something outside, such as the sixteenth at 0.75, and no off-beat eighth.
+        if (peak == from || peak == to) return null
         // The centre of mass around the peak, over five bins, in beats.
         var weight = 0.0; var moment = 0.0
         for (k in -2..2) {
@@ -66,9 +69,33 @@ object Swing {
             if (bin < from || bin > to) continue
             weight += histogram[bin]; moment += histogram[bin] * (bin + 0.5)
         }
-        return if (weight <= 0.0) null else moment / weight / BINS
+        if (weight <= 0.0) return null
+        // The hats on the beat say where the beat is for the hats: a grid that lies a little beside them would else look like a groove.
+        var on = 0; for (k in -3..3) if (histogram[Math.floorMod(k, BINS)] > histogram[Math.floorMod(on, BINS)]) on = k
+        var onWeight = 0.0; var onMoment = 0.0
+        for (k in on - 2..on + 2) { val h = histogram[Math.floorMod(k, BINS)]; onWeight += h; onMoment += h * (k + 0.5) }
+        val zero = if (onWeight > weight * 0.25) onMoment / onWeight else 0.5
+        // Nobody plays the off-beat early: such a reading is of something else.
+        return ((moment / weight - zero + 0.5) / BINS).takeIf { it in EARLIEST..TO }
     }
 
     /** How alike two grooves are, from 1 for the same to 0 for 0.12 or more apart. */
     fun score(a: Double?, b: Double?): Double? = if (a == null || b == null) null else (1.0 - abs(a - b) / 0.12).coerceIn(0.0, 1.0)
+}
+
+/** The groove of a song from several readings of it. One reading can take a voice or a fill for the hats, and a groove keeps songs apart, so it must hold. */
+class SwingKeeper {
+    private val readings = ArrayDeque<Double>()
+
+    /** The middle of the last readings, or null while there are fewer than three, or when they do not agree. */
+    val value: Double? get() {
+        if (readings.size < 3) return null
+        val sorted = readings.sorted(); val middle = sorted[sorted.size / 2]
+        return middle.takeIf { sorted.count { abs(it - middle) <= AGREE } >= .7 * sorted.size }
+    }
+
+    fun add(reading: Double) { if (readings.size == KEPT) readings.removeFirst(); readings.addLast(reading) }
+    fun clear() = readings.clear()
+
+    private companion object { const val KEPT = 9; const val AGREE = 0.025 }
 }

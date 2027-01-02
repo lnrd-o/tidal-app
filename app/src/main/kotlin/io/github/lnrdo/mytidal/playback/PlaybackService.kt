@@ -172,11 +172,12 @@ class PlaybackService : MediaLibraryService() {
                 return if (!analysis) io.github.lnrdo.mytidal.playback.usb.UsbRoutingSink(default) { io.github.lnrdo.mytidal.stems.StemSwitch.streamOffsets[slot] = it } else default
             }
         }
+        renderers.setMediaCodecSelector(Decoders)
         // The decoder hands over 24-bit songs in full only as floating point samples, which carry 24 bits exactly; the USB driver needs them whole. The routing
         // sink takes floating point only for the DAC, so every other song is still decoded as before and goes through the taps of D'JAI and the spectrum.
         if (!analysis) renderers.setEnableAudioFloatOutput(true)
         val built = ExoPlayer.Builder(this, renderers)
-            .setLoadControl(streamingLoadControl())
+            .setLoadControl(if (analysis) analysisLoadControl() else streamingLoadControl())
             .setMediaSourceFactory(OpenTuneSourceFactory(app))
             .setAudioAttributes(audioAttributes, focus)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).build()
@@ -366,6 +367,7 @@ class PlaybackService : MediaLibraryService() {
         carDisplay.screen(getSystemService(android.os.PowerManager::class.java).isInteractive)
         app.sources.onGains = { id -> Handler(Looper.getMainLooper()).post { if (player.currentMediaItem?.mediaId == id) applyNormalization() } }
         io.github.lnrdo.mytidal.playback.usb.UsbDac.init(this)
+        runCatching { io.github.lnrdo.mytidal.playback.dj.KeptReadings.refresh(this, app.library, djHost.profileFile(), Decoders::mayHaveGivenNoise) }.onFailure { android.util.Log.w("OpenTune", "the readings could not be renewed", it) }
         io.github.lnrdo.mytidal.playback.dj.neural.RhythmStore.init(this)
         io.github.lnrdo.mytidal.playback.dj.neural.GenreStore.init(this)
         scope.launch {
@@ -748,6 +750,9 @@ class PlaybackService : MediaLibraryService() {
         runCatching { engine.setEnabled(false) }
         scope.cancel(); session?.player?.release(); session?.release(); session = null; super.onDestroy()
     }
+
+    /** A hidden player only reads ahead of an analyzer, and up to four of them work at once: each keeps less, so that they do not fill the memory of the app. */
+    private fun analysisLoadControl() = DefaultLoadControl.Builder().setBufferDurationsMs(20_000, 45_000, 1_000, 2_000).setTargetBufferBytes(24 * 1024 * 1024).build()
 
     /**
      * Lossless tracks run at several megabits per second, and the default limit of 12.5 MB holds only 11 to 20 seconds of them.

@@ -26,6 +26,21 @@ class SongBeatsTest {
         override fun setMarks(song: String, marks: List<BeatMark>) { this.marks[song] = marks }
     }
 
+    @Test fun anIntroThatWasMisheardIsReadOnTheGridOfTheRestOfTheSong() {
+        // A song at 124 whose first 40 beats, without drums, were heard at 128.3 and a beat too many.
+        val beat = 60_000 / 124.0; val start = 1_000.0 + 39 * beat
+        val times = DoubleArray(400) { if (it < 40) start - (40 - it) * 60_000 / 128.3 else start + (it - 40) * beat }
+        val b = SongBeats.of(times, IntArray(400) { it % 4 }, DoubleArray(400) { .8 }, 4, 0)
+        val g = b.analysis(5_000.0, 0.0, 48_000)!!
+        assertEquals(124.0, g.bpm, .1)
+        val off = Math.floorMod(Math.round((g.anchorSample / 48 - start) / beat * 1000), 1000L); assertTrue("its beats are those of the song: $off", off < 15 || off > 985)
+        val phrase = b.phraseFrame(5_000.0, 0.0, 48_000)!! / 48
+        assertEquals("the phrase begins on a one", 0.0, ((phrase - start) / (4 * beat)).let { it - Math.round(it) }, .02)
+        // A song that really changes its tempo half way is read as it is, on both sides.
+        val two = DoubleArray(400) { if (it < 200) it * 500.0 else 100_000 + (it - 200) * 480.0 }; val c = SongBeats.of(two, IntArray(400) { it % 4 }, DoubleArray(400) { .8 }, 4, 0)
+        assertEquals(120.0, c.analysis(30_000.0, 0.0, 48_000)!!.bpm, .1); assertEquals(125.0, c.analysis(170_000.0, 0.0, 48_000)!!.bpm, .1)
+    }
+
     @Test fun theBeatsComeBackFromTheirCompactForm() {
         val b = beats(2_000, 127.3); val bytes = b.encode(); val again = SongBeats.decode(bytes, 1)!!
         assertEquals(b.size, again.size); assertEquals(b.phraseAt, again.phraseAt)

@@ -22,8 +22,8 @@ class MixRecipeTest {
 
     /** All the plans that come out of many pairs of songs. */
     private fun many(): List<MixPlan> = buildList {
-        for (seed in 0..40) for (drop in listOf(null, 8, 24, 64)) for (key in listOf("8A", "3B")) for (stems in listOf(false, true)) for (energy in listOf(3.0, 7.0))
-            RecipePlanner.plan(context(song(), song(cues = listOfNotNull(drop?.let { CueMark(CueKind.DROP, it * beat) }), key = key, energy = energy), stemsOut = stems, stemsIn = stems, seed = seed))?.let(::add)
+        for (seed in 0..40) for (drop in listOf(null, 8, 24, 64)) for (key in listOf("8A", "3B")) for (stems in listOf(false, true)) for (energy in listOf(3.0, 7.0, 9.0))
+            RecipePlanner.plan(context(song(energy = maxOf(7.0, energy)), song(cues = listOfNotNull(drop?.let { CueMark(CueKind.DROP, it * beat) }), key = key, energy = energy), stemsOut = stems, stemsIn = stems, seed = seed))?.let(::add)
     }
 
     @Test fun everyRecipeStartsAndEndsOnABar() {
@@ -60,7 +60,7 @@ class MixRecipeTest {
         val script = MixScript(old); val g = DoubleArray(6); val h = DoubleArray(6)
         for (i in 0..100) { val u = i / 100.0
             assertEquals(MixCurves.highpassHz(u, old.swap), script.highpassHz(u), .01); assertEquals(MixCurves.lowpassHz(u, old.swap), script.lowpassHz(u), .01)
-            script.gains(u, g); MixCurves.gains(u, old.swap, h, .25 / old.beats); assertTrue(g.contentEquals(h)) }
+            script.gains(u, g); MixCurves.gains(u, old.swap, h, 4.0 / old.beats); assertTrue(g.contentEquals(h)) }
     }
 
     private fun lines(vararg seconds: Int) = VocalMap.of(seconds.map { LyricLine(it * 1000L, "these are words that are sung") })!!

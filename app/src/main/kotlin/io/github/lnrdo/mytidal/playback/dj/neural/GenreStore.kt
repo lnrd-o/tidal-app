@@ -68,6 +68,9 @@ object GenreStore {
     data class Stats(val songs: Int = 0, val labels: Int = 0, val corrections: Int = 0, val ready: Boolean = false, val learned: Double? = null, val alone: Double? = null,
         val right: Map<GenreNetwork, Pair<Int, Int>> = emptyMap())
 
+    /** Forgets what the networks heard, before [init] reads it. The labels stay. */
+    fun dropHeard(context: Context) { if (!::dir.isInitialized) { File(context.filesDir, SONGS).delete(); File(context.filesDir, OLD_EMBEDDINGS).delete() } }
+
     fun init(context: Context) {
         synchronized(this) { if (::dir.isInitialized) return; dir = context.filesDir; log = GenreLog(File(dir, SONGS)) }
         // The labels are few and are needed at once; the songs are read in the background.

@@ -4,6 +4,40 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.8.0] - 2027-01-02
+
+### Added
+
+- The next song keeps its pitch while D'JAI moves its tempo to match. With the pitch kept, songs up to 8 % apart in tempo are mixed on the beat, and 6 % without. A phone that is hot or short of power goes back to the plain way in the middle of a mix, at the same speed and without a click.
+- D'JAI repeats bars when the mix needs it: the last ones of a song that ends too soon, the intro of a song that is too short before its drop or its first words, and a loop that gets shorter before a drop. A loop starts on the 1 and is not made over words that are known to be sung there. The window says why it repeats.
+- Several songs can be put next by hand. They play in the order in which you put them, also with shuffle on and after a restart. D'JAI prepares them first and never moves or replaces them, and the window says that you chose the song.
+
+### Changed
+
+- The next song stays exactly at the tempo of the one that plays for the whole mix, and then goes back to its own tempo over 16 to 64 beats, in place of a few beats before the end.
+- Mixes come in softly. The next song rises slowly and the other one leaves as slowly, with the same level all through, over 32 beats where there is room and up to 64. It comes in as loud as the song that plays. The bass goes over in the last bar before the change, and not at once. The loop that gets shorter is now for loud songs, now and then.
+- The 1 of the next song falls on the 1 of the song that plays, also when a cue lies a little beside it, and the kicks are laid on each other.
+- One voice leaves before the other comes. D'JAI looks for a place where the next song is not sung yet, and when both are sung all the time it holds the middle of the new one back until the change.
+- The match is that of the mix that is planned, and not only of the two songs. A tempo up to 3 % away counts in full, the keys count by how much of both melodies is heard together, and what is not known is left out in place of counting as half.
+- Gold still starts at 90 %, and now also needs beats that are locked, a sure bar in both songs and no voices on top of each other. When a mix is not gold, the window says what it is short of.
+- When D'JAI chooses the next song, it also looks at what could follow that one.
+
+### Fixed
+
+- On phones of Samsung with Android 17, D'JAI heard noise in place of most songs of CD quality: the FLAC decoder of the phone gives wrong samples when it is asked for floating point ones. So the tempos came out near 69, the energy and the match were no numbers, and the songs that it chose next were as good as random. D'JAI now asks for 16 bits and uses the decoders of Android. What it had worked out on those phones is thrown away once and worked out again. Your marks, cues, tempos and genres stay.
+- For the same reason a song of CD quality could reach a USB DAC as noise with the app's own USB driver. The decoder of Android is used there too.
+- The app could close when it ran out of memory while D'JAI read a whole song. The hidden players also keep less in memory.
+- Dance songs with a bass between the beats were first read at two thirds of their tempo, such as 85 in place of 128. The tempo of the catalogue now also settles that, when the music bears it out. Silence no longer gets a tempo.
+- A groove that was heard wrong kept songs of the same tempo from being mixed on the beat. It now counts only when several readings of the song agree, and only a full shuffle against a straight beat keeps two songs apart.
+- Verses, choruses and intros were often named wrong. A chorus now ends where it ends, the lines before it are no longer taken for it, a verse whose drums step back stays a verse, and drums that come in during the intro are no drop. The parts come from the words, the energy and the harmony together, and a song that was heard whole is not named again from half of it. Songs are read again once.
+- The kick could be measured on a note of the bass, which pulled two songs up to 30 ms apart that were together. It is now measured over many beats at once, and only used when it is clear.
+- The key of a song is the same when D'JAI chooses it and when it mixes it.
+- An intro without drums is mixed at the tempo of the rest of the song.
+- The rhythm model on the NPU kept about 1 GB of memory after it was first prepared. It now gives it back.
+- The clock, the lyrics, the cues and the saved position follow what is heard, also while a mix changes the tempo or a part loops. Before, they could be a few seconds ahead after a mix.
+- The audio thread no longer asks for memory while it plays.
+- Crossfades inside a loop keep their level.
+
 ## [1.7.0] - 2027-01-02
 
 ### Added

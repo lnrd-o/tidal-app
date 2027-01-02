@@ -141,6 +141,8 @@ object SectionDetector {
     private const val REPEAT = 0.62
     /** A one-off section is a bridge when it is no more alike to any other group than this. */
     private const val UNIQUE = 0.55
+    /** By how much the music must step up inside the lines that come back for the chorus to begin there. */
+    private const val STEP_UP = 0.14
     /** The length of a difference of harmony, on the scale of shares that add up to one, below which it is taken for noise. */
     private const val NOISE = 0.04f
 
@@ -159,15 +161,18 @@ object SectionDetector {
         val features = barFeatures(slices, bars, barSeconds, originSeconds)
         val cues = ArrayList<Cue>()
         cues.add(intro)
-        cues.addAll(energyCues(features, bars, barSeconds, originSeconds))
         // The words, when the song has timed lyrics with a chorus in them, say where the verses, the choruses and the bridge are better than the harmony does.
-        val words = lyrics?.let { LyricStructure.detect(it, (total * 1000).toLong()) }.orEmpty()
-        val heard = structureCues(slices, features, bars, barSeconds, originSeconds)
-        if (words.any { it.kind == CueKind.CHORUS }) {
-            // The peak is the music's: the words say nothing of how intense a part is. The rest comes from the words.
-            cues.addAll(heard.filter { it.kind == CueKind.PEAK })
-            cues.addAll(wordCues(words, barSeconds, originSeconds, cues))
-        } else cues.addAll(heard)
+        fun barOf(ms: Long) = ((ms / 1000.0 - originSeconds) / barSeconds)
+        fun level(from: Long, to: Long) = barOf(from).roundToInt().coerceIn(0, bars - 1).let { x -> mean(features.intensity, x, barOf(to).roundToInt().coerceIn(x + 1, bars)) }
+        val words = lyrics?.let { LyricStructure.detect(it, (total * 1000).toLong(), ::level) }.orEmpty()
+        val energy = energyCues(features, bars, barSeconds, originSeconds)
+        val heard = structureCues(slices, features, bars, barSeconds, originSeconds, energy)
+        val parts = if (words.any { it.kind == CueKind.CHORUS }) wordParts(words, energy, heard, features, bars, barSeconds, originSeconds)
+            // A break at the start of a verse is the verse: the drums step back for the voice.
+            else energy.filter { e -> e.kind != CueKind.BREAK || heard.none { (it.kind == CueKind.VERSE || it.kind == CueKind.CHORUS) && abs(it.atMs - e.atMs) < 2.5 * barSeconds * 1000 } } + heard
+        // The peak is the music's: the words say nothing of how intense a part is.
+        cues.addAll(tidy(parts.filter { it.kind != CueKind.PEAK }, barSeconds, originSeconds))
+        cues.addAll(heard.filter { it.kind == CueKind.PEAK })
         cues.addAll(edges)
         return merge(cues)
     }
@@ -190,13 +195,105 @@ object SectionDetector {
         return out
     }
 
-    /** The sections from the words as cues, on the bars of the song. A break from the words is left out where the music has found one already. */
-    private fun wordCues(words: List<LyricSection>, barSeconds: Double, originSeconds: Double, found: List<Cue>): List<Cue> {
+    /** A stretch that is sung, from the bar [start] up to, not including, the bar [end]. */
+    private class Sung(val kind: CueKind, var start: Int, var end: Int)
+
+    /**
+     * The parts of a song with words: what is sung comes from the words, and what is played from the music. A verse is a verse also where the drums step back in it, a chorus
+     * ends where its words end, and what follows without words is a drop, a break or the outro by how it sounds.
+     */
+    private fun wordParts(words: List<LyricSection>, energy: List<Cue>, heard: List<Cue>, f: BarFeatures, bars: Int, barSeconds: Double, originSeconds: Double): List<Cue> {
+        fun exact(ms: Long) = (ms / 1000.0 - originSeconds) / barSeconds
+        /** The bar at which something begins: a voice begins a little before or after the phrase that it opens. */
+        fun phrase(bar: Int): Int { val block = (bar / 4.0).roundToInt() * 4; return (if (abs(block - bar) <= 1) block else bar).coerceIn(0, bars) }
+        fun at(bar: Int): Long = ((originSeconds + bar * barSeconds) * 1000).roundToLong()
+        val played = energy.map { it.kind to exact(it.atMs).roundToInt() }
+        val sung = words.filter { it.kind != CueKind.BREAK }.sortedBy { it.startMs }
+            .map { w -> phrase(exact(w.startMs).roundToInt()).let { s -> Sung(w.kind, s, phrase(ceil(exact(w.endMs) - .25).toInt()).coerceAtLeast(s + 1)) } }.filter { it.start < bars }
+        // The music steps up on the bar: where that is beside the first word of a chorus, it is where the chorus begins.
+        for (s in sung) if (s.kind == CueKind.CHORUS) played.firstOrNull { it.first == CueKind.DROP && abs(it.second - s.start) <= 2 }?.let { s.start = it.second; s.end = max(s.end, s.start + 1) }
+        for (i in 0 until sung.size - 1) sung[i].end = min(sung[i].end, sung[i + 1].start)
         val out = ArrayList<Cue>()
-        for (section in words) {
-            val at = LyricStructure.snapToBar(section.startMs, originSeconds, barSeconds)
-            if (section.kind == CueKind.BREAK && found.any { it.kind == CueKind.BREAK && abs(it.atMs - at) < 3 * barSeconds * 1000 }) continue
-            out.add(Cue(section.kind, at))
+
+        // The lines before the chorus are often the same each time too, and the words take them for a part of it. The music steps up where the chorus itself begins, every time.
+        val choruses = sung.filter { it.kind == CueKind.CHORUS && it.end > it.start }
+        val least = choruses.minOfOrNull { it.end - it.start } ?: 0
+        val step = (4..min(20, least - 6) step 4).map { k -> k to choruses.map { mean(f.intensity, it.start + k, min(it.end, it.start + k + 8)) - mean(f.intensity, it.start, it.start + k) }.average() }.maxByOrNull { it.second }
+        if (step != null && step.second >= STEP_UP) for (c in choruses) {
+            out.add(Cue(if (step.first >= 12) CueKind.VERSE else CueKind.BUILD, at(c.start)))
+            c.start += step.first
+        }
+
+        val kept = ArrayList<Pair<CueKind, Int>>()
+        val firstWord = sung.firstOrNull()?.start ?: bars
+        for ((kind, bar) in played) {
+            val inside = sung.firstOrNull { bar >= it.start && bar < it.end }
+            val next = sung.firstOrNull { it.start > bar }
+            val keep = when {
+                kind == CueKind.OUTRO -> next == null
+                // The drums come in during the intro: that is no drop.
+                bar < 16 && bar < firstWord -> false
+                inside == null -> next == null || next.start - bar > 2
+                kind == CueKind.DROP -> inside.kind == CueKind.CHORUS && bar - inside.start >= 4
+                // Eight bars before a drop are only a build inside a verse when the music climbs there.
+                kind == CueKind.BUILD -> inside.kind != CueKind.CHORUS && inside.end - bar <= 9 && mean(f.intensity, bar + 4, min(bars, bar + 8)) > mean(f.intensity, max(inside.start, bar - 8), max(inside.start + 1, bar)) + .08
+                else -> false
+            }
+            if (keep) kept.add(kind to bar)
+        }
+        val loud = if (choruses.isEmpty()) 1.0 else choruses.map { mean(f.intensity, it.start, it.end) }.average()
+        for ((i, s) in sung.withIndex()) {
+            val following = sung.getOrNull(i + 1)?.start ?: bars
+            if (s.kind != CueKind.OUTRO && s.end > s.start) out.add(Cue(s.kind, at(s.start)))
+            // Words after the last chorus: another verse when the music goes on as it was, else the song is dying away.
+            else if (s.kind == CueKind.OUTRO) {
+                if (bars - s.start > 32) {
+                    // Too much of the song is left for an outro: the last choruses are sung with other words. Here the music tells the parts: a chorus is where it is as loud as in the
+                    // others, for eight bars or more.
+                    out.add(Cue(CueKind.BRIDGE, at(s.start)))
+                    var high = mean(f.intensity, s.start, s.start + 4) > loud - .12
+                    for (b in s.start + 4..bars - 8 step 4) {
+                        val now = mean(f.intensity, b, b + 8) > loud - .12 && mean(f.intensity, b, b + 4) > loud - .12
+                        if (now && !high) out.add(Cue(CueKind.CHORUS, at(b)))
+                        else if (high && !now && mean(f.intensity, b, b + 4) < loud - .2) out.add(Cue(if (b + 16 >= bars) CueKind.OUTRO else heard.firstOrNull { it.kind == CueKind.VERSE && abs(it.atMs - at(b)) < 2.5 * barSeconds * 1000 }?.kind ?: CueKind.BREAK, at(b)))
+                        else continue
+                        high = now
+                    }
+                }
+                else if (s.end - s.start >= 8 && mean(f.intensity, s.start, s.end) > loud - .12) out.add(Cue(CueKind.VERSE, at(s.start)))
+                else if (kept.none { it.first == CueKind.OUTRO }) { kept.add(CueKind.OUTRO to s.start); continue }
+            }
+            if (following - s.end < 4 || kept.any { it.second >= s.end - 2 && it.second <= s.end + 3 }) continue
+            if (following == bars) { if (kept.none { it.first == CueKind.OUTRO || it.second > s.end }) kept.add(CueKind.OUTRO to s.end); continue }
+            // Nobody sings: the drop goes on, or the song takes a break.
+            val dropped = played.lastOrNull { it.second <= s.end + 1 && (it.first == CueKind.DROP || it.first == CueKind.BREAK) }?.takeIf { it.first == CueKind.DROP }
+            if (dropped == null || mean(f.intensity, s.end, following) < loud - .15) kept.add(CueKind.BREAK to s.end)
+            else if (dropped !in kept) kept.add(CueKind.DROP to s.end)
+        }
+        kept.mapTo(out) { Cue(it.first, at(it.second)) }
+        return out.sortedBy { it.atMs }
+    }
+
+    /** What says most of a part, first. */
+    private val WEIGHT = listOf(CueKind.DROP, CueKind.CHORUS, CueKind.OUTRO, CueKind.VERSE, CueKind.BRIDGE, CueKind.BUILD, CueKind.BREAK)
+
+    /**
+     * The parts without those that are over before they have begun: of two that open within three bars, the one that says more stays, at the moment of the music when the one
+     * is a drop and the other a chorus. Nothing but the intro plays in the first bars.
+     */
+    private fun tidy(parts: List<Cue>, barSeconds: Double, originSeconds: Double): List<Cue> {
+        val near = 3.5 * barSeconds * 1000
+        val out = ArrayList<Cue>()
+        for (cue in parts.sortedWith(compareBy({ it.atMs }, { WEIGHT.indexOf(it.kind) }))) {
+            if (cue.kind == CueKind.BUILD && cue.atMs < (originSeconds + 2 * barSeconds) * 1000) continue
+            val last = out.lastOrNull()
+            if (last == null || cue.atMs - last.atMs >= near) { out.add(cue); continue }
+            val both = setOf(last.kind, cue.kind)
+            if (both == setOf(CueKind.DROP, CueKind.CHORUS)) {
+                val at = if (cue.kind == CueKind.DROP) cue.atMs else last.atMs
+                out.removeAll { it.atMs == last.atMs }
+                out.add(Cue(CueKind.DROP, at)); out.add(Cue(CueKind.CHORUS, at))
+            } else if (WEIGHT.indexOf(cue.kind) < WEIGHT.indexOf(last.kind)) { out.removeAt(out.size - 1); out.add(cue) }
         }
         return out
     }
@@ -293,7 +390,7 @@ object SectionDetector {
     /** A run of blocks: from block [start] up to, not including, block [end]. */
     private class Section(val start: Int, val end: Int) { val length get() = end - start }
 
-    private fun structureCues(slices: List<SliceFeatures>, f: BarFeatures, bars: Int, barSeconds: Double, originSeconds: Double): List<Cue> {
+    private fun structureCues(slices: List<SliceFeatures>, f: BarFeatures, bars: Int, barSeconds: Double, originSeconds: Double, energy: List<Cue>): List<Cue> {
         val blocks = bars / BLOCK_BARS
         if (blocks < 6) return emptyList()
         val chroma = blockChroma(slices, blocks, barSeconds, originSeconds) ?: return emptyList()
@@ -365,8 +462,13 @@ object SectionDetector {
         val chorus = repeated.filter { groupIntensity[it] >= median + 0.03 }.maxByOrNull { groupIntensity[it] + 0.1 * min(count[it], 4) }
         if (chorus != null) for (i in sections.indices) if (group[i] == chorus) cues.add(Cue(CueKind.CHORUS, at(sections[i].start)))
         // The verse: of the other groups that come back, the one that comes first.
-        val verse = repeated.filter { it != chorus && groupIntensity[it] >= median - 0.1 }.minByOrNull { groupFirst[it] }
-        if (verse != null) for (i in sections.indices) if (group[i] == verse) cues.add(Cue(CueKind.VERSE, at(sections[i].start)))
+        // What the song both begins and ends with is its quiet ground, as the intro, the breaks and the outro of a dance track are, and no verse.
+        val ground = group.first().takeIf { it == group.last() }
+        val verse = repeated.filter { it != chorus && it != ground && groupIntensity[it] >= median - 0.1 }.minByOrNull { groupFirst[it] }
+        // The song often begins with the chords of the verse, played softer and with nobody singing: that is the intro.
+        val verses = if (verse == null) emptyList() else sections.indices.filter { group[it] == verse }
+        val soft = verses.firstOrNull() == 0 && verses.size > 1 && mean(intensity, 0, sections[0].end) < verses.drop(1).map { mean(intensity, sections[it].start, sections[it].end) }.average() - 0.08
+        for (i in verses) if (i > 0 || !soft) cues.add(Cue(CueKind.VERSE, at(sections[i].start)))
         // The bridge: a one-off in the late part of the song, with harmony that no other group has.
         var bridge = -1; var bridgeSimilar = UNIQUE
         for (i in 1 until sections.size - 1) {
@@ -377,6 +479,14 @@ object SectionDetector {
             if (others < bridgeSimilar) { bridgeSimilar = others; bridge = i }
         }
         if (bridge >= 0) cues.add(Cue(CueKind.BRIDGE, at(sections[bridge].start)))
+        // A chorus ends where the next section begins, also when that one is heard only once: it is a verse, or a break when it is quiet.
+        if (chorus != null) for (i in 1 until sections.size) if (group[i - 1] == chorus && group[i] != chorus && group[i] != verse && i != bridge) {
+            val quiet = mean(intensity, sections[i].start, sections[i].end) < median - 0.12 || energy.any { it.kind == CueKind.BREAK && abs(it.atMs - at(sections[i].start)) < 2.5 * barSeconds * 1000 }
+            // After a drop that nobody is known to sing, what is as loud is still the drop.
+            val drop = energy.any { it.kind == CueKind.DROP && abs(it.atMs - at(sections[i - 1].start)) < 2.5 * barSeconds * 1000 }
+            if (!quiet && drop) continue
+            if (i < sections.size - 1) cues.add(Cue(if (quiet) CueKind.BREAK else CueKind.VERSE, at(sections[i].start))) else if (quiet) cues.add(Cue(CueKind.OUTRO, at(sections[i].start)))
+        }
         // The peak: the two blocks in a row that are the most intense.
         var peak = 0; var peakSum = -1.0
         for (b in 0 until blocks - 1) { val sum = intensity[b] + intensity[b + 1]; if (sum > peakSum) { peakSum = sum; peak = b } }

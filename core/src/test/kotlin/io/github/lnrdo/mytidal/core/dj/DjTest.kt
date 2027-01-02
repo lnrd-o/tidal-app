@@ -228,7 +228,7 @@ class DjTest {
         assertTrue("a quarter of a semitone off", d.keyScore in 0.6..0.89)
         assertEquals("close energies allow the long blend", 32, d.blendBeats)
         assertTrue("match ${d.match}", d.match > 0.7)
-        assertEquals("a bigger gap shortens the blend", 16, MixPlanner.decide(TrackSummary(a, "8A", 3.0), TrackSummary(near, "8A", 6.5), 44_100, 44_100).blendBeats)
+        assertEquals("a bigger gap shortens the blend", 16, MixPlanner.decide(TrackSummary(a, "8A", 3.0), TrackSummary(near, "8A", 7.0), 44_100, 44_100).blendBeats)
         assertEquals("a huge gap is not matched on the beat", MixKind.SOFT, MixPlanner.decide(TrackSummary(a, "8A", 9.0), TrackSummary(near, "8A", 3.0), 44_100, 44_100).kind)
         assertEquals(MixKind.SOFT, MixPlanner.decide(TrackSummary(a, "8A", 5.0), TrackSummary(far, "8A", 5.0), 44_100, 44_100).kind)
         assertEquals(MixKind.SOFT, MixPlanner.decide(TrackSummary(a, "8A", 5.0), TrackSummary(weak, "8A", 5.0), 44_100, 44_100).kind)
@@ -315,7 +315,7 @@ class DjTest {
         assertNull(MixScheduler.schedule(0, 1, decision, a, b, rate, rate, 48_000, pos, pos + 12.0 * rate, 0.0))
         // The soft blend sits against the end of the outgoing track.
         val soft = MixScheduler.schedule(0, 1, MixDecision(MixKind.SOFT, 1.0, 0.5, null, null), TrackSummary(null, null), TrackSummary(null, null), rate, rate, 48_000, pos, 130.0 * rate, 0.0)!!
-        assertEquals(130.0 * rate - MixScheduler.TAIL_SECONDS * rate, soft.startOutgoing + 8.0 * rate, 1.0)
+        assertEquals(130.0 * rate - MixScheduler.TAIL_SECONDS * rate, soft.startOutgoing + MixScheduler.SOFT_SECONDS * rate, 1.0)
     }
 
     @Test fun withoutAnOriginAnyDownbeatIsABoundary() {

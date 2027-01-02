@@ -182,6 +182,14 @@ class LibraryStore(context: Context, databaseName: String = "library.db") : SQLi
         list
     }
 
+    /** Forgets the beats and the cue points that the analysis found. The marks and the hot cues are of the listener and stay. */
+    @Synchronized fun dropReadings() {
+        val db = writableDatabase
+        db.beginTransaction()
+        try { db.delete("song_beats", null, null); db.delete("cue_points", null, null); db.setTransactionSuccessful() } finally { db.endTransaction() }
+        cueRevision.value++
+    }
+
     /** Replaces the cue points of a song with [cues], as kind and milliseconds. */
     @Synchronized fun saveCues(trackId: String, cues: List<Pair<String, Long>>) {
         val db = writableDatabase

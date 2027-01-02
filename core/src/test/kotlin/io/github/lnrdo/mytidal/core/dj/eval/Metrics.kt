@@ -88,8 +88,15 @@ object Metrics {
         return if (i == 0) 0 else if (i == sorted.size) i - 1 else if (x - sorted[i - 1] <= sorted[i] - x) i - 1 else i
     }
 
-    fun score(song: SynthSong, count: BeatCount?): SongScore {
+    /** The truth ends with the last beat of the song, so what a method counts in the silence after it is neither right nor wrong. */
+    private fun within(c: BeatCount, t: Truth): BeatCount {
+        val n = c.times.count { it <= t.beats.last() + .2 }
+        return BeatCount(c.times.copyOf(n), c.inBar.copyOf(n), c.perBar, c.confidence.copyOf(n), c.phraseAt, c.reasons)
+    }
+
+    fun score(song: SynthSong, all: BeatCount?): SongScore {
         val t = song.truth
+        val count = all?.let { within(it, t) }
         if (count == null || count.times.size < 2) return SongScore(song.id, song.bucket, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, null, true, null, null, 0, emptyList(),
             mapOf(8 to null, 16 to null, 32 to null), 0.0, 0.0, emptyList(), t.beats.first(), t.ambiguous, t.steady)
         val trueDown = t.beats.filterIndexed { i, _ -> t.inBar[i] == 0 }.toDoubleArray()

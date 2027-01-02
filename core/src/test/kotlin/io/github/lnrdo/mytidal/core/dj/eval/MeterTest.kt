@@ -72,3 +72,47 @@ class MeterTest {
         assertNotEquals("the synthetic songs must be hard for the old count", 0.0, baseline.summary()["song_flip_rate"]!!, 0.0)
     }
 }
+
+/** The count of 1.7.0 against the one of 1.6.0, on the same songs. */
+class CandidateTest {
+    @Test fun theNewCountIsBetterAndLosesNowhere() {
+        val songs = SynthSongs.all()
+        fun run(name: String, c: (SynthSong) -> BeatCount?) = MeterResult(name, songs.parallelStream().map { Metrics.score(it, c(it)) }.toList())
+        val old = run("baseline_1_6_0") { BaselineCache.count(it) }
+        val new = run("candidate_1_7_0") { CandidateCounter.count(it) }
+        val curves = run("candidate_noisy_curves") { CurveCounter.count(it) }
+        println(MeterReport.write(File("../bench-results/djai"), "candidate-1.7.0", "D'JAI meter: 1.7.0 against 1.6.0", listOf(old, new, curves),
+            listOf("Synthetic songs only. Accuracy with real songs: unverified.")))
+
+        // The gate of 1.7.0.
+        val o = old.summary(); val n = new.summary()
+        assertTrue("the first beats must not get worse", n["downbeat_f1"]!! >= o["downbeat_f1"]!!)
+        for (bucket in listOf("pickup", "break")) {
+            fun f(r: MeterResult) = r.songs.filter { it.bucket == bucket }.map { it.downbeatF1 }.average()
+            assertTrue("$bucket must get better", f(new) > f(old))
+        }
+        assertTrue("continuity", n["cmlt"]!! >= minOf(.95, o["cmlt"]!! + .10))
+        assertEquals("no mix may begin or end on the wrong beat", 0, new.judged.sumOf { it.windowFlips })
+        assertEquals("the count never jumps where the song does not", 0, new.judged.filter { it.steady }.sumOf { it.jumps })
+        assertTrue("and says why where it does", new.judged.flatMap { it.jumpReasons }.none { it == "unexplained" })
+        for (s in new.songs.filter { it.ambiguous }) assertTrue("${s.id} cannot be known, and the count must say so: ${s.confidence}", s.confidence < .45)
+        for ((bucket, songs) in new.judged.groupBy { it.bucket }) {
+            val before = old.judged.filter { it.bucket == bucket }
+            assertTrue("$bucket got worse", songs.map { it.downbeatF1 }.average() >= before.map { it.downbeatF1 }.average() - .02)
+        }
+        assertEquals("a weak network must not turn a bar either", 0, curves.judged.count { it.flipped })
+        assertTrue("the phrases", n["phrase_mae_8"]!! <= o["phrase_mae_8"]!!)
+    }
+
+    /** The button "this is the one" is obeyed in every song, and by every later analysis. */
+    @Test fun theListenerIsAlwaysRight() {
+        for (song in SynthSongs.all()) {
+            val answer = NetworkAnswers.of(song)!!; val t = song.truth
+            val found = io.github.lnrdo.mytidal.core.dj.BarTracker.track(answer.beat, answer.down)!!.beats
+            val bars = t.beats.indices.filter { t.inBar[it] == 0 }
+            val marks = listOf(bars[2], bars[bars.size / 2 - 3], bars[bars.size - 3]).map { io.github.lnrdo.mytidal.core.dj.BeatMark((t.beats[it] * 1000).toLong(), 1) }
+            val fixed = found.withMarks(marks)
+            for (m in marks) assertEquals(song.id, 0, fixed.inBar(fixed.nearest(m.atMs.toDouble())))
+        }
+    }
+}

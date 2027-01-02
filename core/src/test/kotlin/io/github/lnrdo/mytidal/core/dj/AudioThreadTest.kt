@@ -45,6 +45,7 @@ class AudioThreadTest {
         Recipe.LOWPASS_IN -> MixScript.standard(32, 16, false) + MixStep(MixMove.LOWPASS, true, 0.0, 32.0)
         Recipe.LOOP_INTRO -> MixScript.standard(32, 16) + MixStep(MixMove.LOOP, true, 0.0, 32.0, 4.0)
         Recipe.TENSION -> MixScript.standard(32, 16) + listOf(MixStep(MixMove.LOOP, false, 0.0, 16.0, 4.0), MixStep(MixMove.LOOP, false, 16.0, 24.0, 2.0, 0.0), MixStep(MixMove.LOOP, false, 24.0, 32.0, 1.0, 0.0))
+        Recipe.LOOP_OUTRO -> MixScript.standard(32, 16) + MixStep(MixMove.LOOP, false, 16.0, 48.0, 8.0)
         Recipe.ECHO_OUT -> MixScript.standard(32, 16) + MixStep(MixMove.ECHO, false, 8.0, 20.0)
         Recipe.STEMS -> MixScript.standard(32, 16) + MixStep(MixMove.STEM, false, 8.0, 16.0, stem = 0)
         else -> MixScript.standard(32, 16)

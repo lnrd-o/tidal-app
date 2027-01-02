@@ -39,6 +39,13 @@ object Camelot {
 
     fun code(pitchClass: Int, isMinor: Boolean): String = (if (isMinor) minor else major)[((pitchClass % 12) + 12) % 12]
 
+    /** The key [semitones] higher: seven steps on the wheel for each. */
+    fun transpose(code: String?, semitones: Int): String? {
+        if (code == null || semitones == 0) return code
+        val n = number(code) ?: return code
+        return "${Math.floorMod(n - 1 + 7 * semitones, 12) + 1}${code.last()}"
+    }
+
     private fun number(code: String) = code.dropLast(1).toIntOrNull()
     private fun letter(code: String) = code.lastOrNull()
 

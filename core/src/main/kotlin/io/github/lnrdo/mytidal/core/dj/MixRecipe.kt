@@ -23,6 +23,8 @@ enum class Recipe {
     STEMS,
     /** A plain blend of two songs without a common beat. */
     BLEND,
+    /** The song that leaves is too short for the mix: a few of its last bars repeat under the one that comes in. */
+    LOOP_OUTRO,
 }
 
 /** One thing that the mix does. */
@@ -135,8 +137,12 @@ object RecipePlanner {
     private const val ANCHOR_COST = 4.0
     private const val MAX_SECONDS = 40.0
     private const val LOUD = 5.0
+    /** How much a worse match costs, next to the other costs. */
+    private const val MATCH_COST = 2.0
+    /** The song that leaves must still have this much of it when the other takes over, in seconds: its player is ahead of what is heard. */
+    private const val HOLD_SPARE = 8.0
 
-    private class Shape(val recipe: Recipe, val blend: Int, val tail: Int, val bias: Double, val loop: Int = 0, val needsDrop: Boolean = false)
+    private class Shape(val recipe: Recipe, val blend: Int, val tail: Int, val bias: Double, val loop: Int = 0, val needsDrop: Boolean = false, val hold: Int = 0, val holdFrom: Int = 0)
 
     fun plan(c: MixContext): MixPlan? = if (c.decision.kind == MixKind.BEAT && c.a.beat != null && c.b.beat != null) beat(c, c.a.beat, c.b.beat) else soft(c)
 
@@ -154,8 +160,17 @@ object RecipePlanner {
         if (d.keyScore < .6 || inn < out - .5) for ((i, n) in blends.withIndex()) list.add(Shape(Recipe.FILTER_OUT, n, n, -.5 + i * SHORT_COST))
         // Keys that agree and a song that lifts: it is opened slowly.
         if (d.keyScore >= .8 && inn >= out - .5 && d.blendBeats >= 32) { if (dance) list.add(Shape(Recipe.LOWPASS_IN, 64, 16, -.3)); list.add(Shape(Recipe.LOWPASS_IN, 32, 16, -.2)) }
-        for ((i, blend) in blends.withIndex()) list.add(Shape(Recipe.LOOP_INTRO, blend, 16, -.8 + i * SHORT_COST, loop = blend / 2))
-        if (out >= LOUD && inn >= LOUD && c.a.beat?.beatsPerBar == 4) for ((i, blend) in blends.withIndex()) list.add(Shape(Recipe.TENSION, blend, 8, (if (dance) -1.6 else -.9) + i * SHORT_COST, needsDrop = true))
+        for ((i, blend) in blends.withIndex()) {
+            list.add(Shape(Recipe.LOOP_INTRO, blend, 16, -.8 + i * SHORT_COST, loop = blend / 2))
+            // More than two turns only carry where the beat is the music.
+            if (dance) list.add(Shape(Recipe.LOOP_INTRO, blend, 16, -.6 + i * SHORT_COST, loop = blend / 4))
+        }
+        for ((i, blend) in blends.withIndex()) for ((from, n) in listOf(blend to 8, blend to 4, blend / 2 to 8, 0 to 16)) if ((blend + 16 - from) / n <= (if (dance) 4 else 2)) list.add(Shape(Recipe.LOOP_OUTRO, blend, 16, .4 + i * SHORT_COST, hold = n, holdFrom = from))
+        if (out >= LOUD && inn >= LOUD && c.a.beat?.beatsPerBar == 4) for ((i, blend) in blends.withIndex()) {
+            list.add(Shape(Recipe.TENSION, blend, 8, (if (dance) -1.6 else -.9) + i * SHORT_COST, needsDrop = true))
+            // Eight bars of it, from two bars down to half a beat.
+            if (dance && blend >= 32) list.add(Shape(Recipe.TENSION, blend, 8, -1.5, needsDrop = true, hold = 8))
+        }
         if (c.stemsOut || c.stemsIn) for ((i, blend) in blends.withIndex()) list.add(Shape(Recipe.STEMS, blend, 16, -.2 + i * SHORT_COST))
         return list
     }
@@ -193,6 +208,8 @@ object RecipePlanner {
                     // The loop is for an intro that is too short: what follows it comes just when the loop lets go.
                     val target = drop ?: voice ?: continue
                     if (c.enterAt != null || before(target, blend) >= c.firstIncoming) continue
+                    // Words that are cut and begin again are heard at once: such a loop is not made.
+                    if (sings(c.voicesIn, before(target, loop), target)) continue
                     entries.add(Entry(before(target, loop), if (target == drop) landing!!.spot else Spot.VOICE, 0.0))
                 }
                 // The listener's cue, on the nearest beat: the beats of the two songs must meet.
@@ -211,31 +228,48 @@ object RecipePlanner {
                 val from = if (anchor != null) max(earliest, anchor.frame - period) else earliest
                 val swapFrame = MixScheduler.nextBoundary(gridA, c.a.origin, from + blend * period) + k * MixScheduler.PHRASE_BEATS / 4 * perBar * period
                 val start = swapFrame - blend * period
-                if (start < earliest || start + lengthOut.toDouble() * c.rateOutgoing / c.outRate > latest) continue
+                val whole = start + lengthOut.toDouble() * c.rateOutgoing / c.outRate <= latest
+                if (start < earliest) continue
+                if (shape.recipe == Recipe.LOOP_OUTRO) {
+                    // Only for a song that ends before the mix would: then its last bars are held.
+                    val from = start + shape.holdFrom * perBar / 4 * period; val to = from + shape.hold * perBar / 4 * period
+                    if (whole || to > latest || swapFrame > c.endOutgoing - HOLD_SPARE * c.rateOutgoing || sings(c.voicesOut, from, to)) continue
+                } else {
+                    if (!whole) continue
+                    if (shape.recipe == Recipe.TENSION) { val from = swapFrame - (if (shape.hold > 0) 32 else 16) * period; if (sings(c.voicesOut, from, from + (if (shape.hold > 0) 8 else 4) * period)) continue }
+                }
                 for (entry in entries) {
                     val enter = entry.frame
                     if (enter < c.firstIncoming) continue
-                    val steps = steps(shape.recipe, blend, tail, loop, c)
+                    val steps = steps(shape.recipe, blend, tail, loop, c, shape.hold * perBar / 4, shape.holdFrom * perBar / 4)
                     val plan = MixPlan(c.outgoing, c.incoming, start, enter, lengthOut, c.decision.speedIncoming, MixKind.BEAT, blend, tail, blend.toDouble() / total, dropEntry = entry.spot == Spot.DROP || entry.spot == Spot.CHORUS, recipe = shape.recipe, steps = steps, exit = anchor?.spot, entry = entry.spot, keyLock = c.keyLock)
                     val now = shape.bias + jitter(c, shape.recipe) + entry.cost + k * WAIT_COST + (anchor?.cost ?: if (anchors.isNotEmpty()) ANCHOR_COST else 0.0)
                     // The voices are only looked at where they can still change the choice.
                     if (now >= cost) continue
-                    val whole = now + CLASH_COST * clash(plan, c)
-                    if (whole < cost) { cost = whole; best = plan }
+                    val judged = MixJudge.of(plan, c)
+                    val all = now + CLASH_COST * judged.voices + MATCH_COST * (1 - judged.match)
+                    if (all < cost) { cost = all; best = plan }
                 }
             }
         }
         return best
     }
 
-    private fun steps(recipe: Recipe, blend: Int, tail: Int, loop: Int, c: MixContext): List<MixStep> {
+    private fun sings(v: DeckVoices?, from: Double, to: Double): Boolean { if (v == null) return false; var at = from; while (at < to) { if (v.at(at)) return true; at += v.rate * .1 }; return v.at(to) }
+
+    private fun steps(recipe: Recipe, blend: Int, tail: Int, loop: Int, c: MixContext, hold: Int = 0, holdFrom: Int = 0): List<MixStep> {
         val b = blend.toDouble(); val end = b + tail
         val plain = MixScript.standard(blend, tail, filters = false)
         return when (recipe) {
             Recipe.FILTER_OUT -> plain + MixStep(MixMove.HIGHPASS, false, 0.0, end)
             Recipe.LOWPASS_IN -> plain + MixStep(MixMove.LOWPASS, true, 0.0, b)
             Recipe.LOOP_INTRO -> MixScript.standard(blend, tail) + MixStep(MixMove.LOOP, true, 0.0, b, loop.toDouble())
-            Recipe.TENSION -> {
+            Recipe.LOOP_OUTRO -> MixScript.standard(blend, tail) + MixStep(MixMove.LOOP, false, holdFrom.toDouble(), end, hold.toDouble())
+            Recipe.TENSION -> if (hold > 0) {
+                val s = b - 32
+                plain + MixStep(MixMove.HIGHPASS, false, s, b) + listOf(MixStep(MixMove.LOOP, false, s, s + 16, 8.0, s), MixStep(MixMove.LOOP, false, s + 16, s + 24, 4.0, s), MixStep(MixMove.LOOP, false, s + 24, s + 28, 2.0, s),
+                    MixStep(MixMove.LOOP, false, s + 28, s + 30, 1.0, s), MixStep(MixMove.LOOP, false, s + 30, b, .5, s))
+            } else {
                 // Two turns of a bar, two of half of it, two of a beat and four of half a beat: a loop that gets shorter over four bars, or as much as fits.
                 val s = b - 16
                 plain + MixStep(MixMove.HIGHPASS, false, s, b) + listOf(MixStep(MixMove.LOOP, false, s, s + 8, 4.0, s), MixStep(MixMove.LOOP, false, s + 8, s + 12, 2.0, s),

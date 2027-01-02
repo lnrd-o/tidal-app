@@ -224,7 +224,8 @@ class DjTest {
         assertEquals(MixKind.BEAT, d.kind)
         // The incoming track is faster, so it is slowed down: its beat period is shorter.
         assertEquals(124.0 / 126.0, d.speedIncoming, 1e-9)
-        assertEquals(0.9, d.keyScore, 0.0)
+        assertEquals("with its pitch kept", 0.9, MixPlanner.decide(TrackSummary(a, "8A", 7.0), TrackSummary(near, "9A", 8.0), 44_100, 44_100, maxTempo = MixPlanner.MAX_TEMPO_LOCKED).keyScore, 0.0)
+        assertTrue("a quarter of a semitone off", d.keyScore in 0.6..0.89)
         assertEquals("close energies allow the long blend", 32, d.blendBeats)
         assertTrue("match ${d.match}", d.match > 0.7)
         assertEquals("a bigger gap shortens the blend", 16, MixPlanner.decide(TrackSummary(a, "8A", 3.0), TrackSummary(near, "8A", 6.5), 44_100, 44_100).blendBeats)

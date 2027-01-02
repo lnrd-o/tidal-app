@@ -37,6 +37,7 @@ import io.github.lnrdo.mytidal.R
 import io.github.lnrdo.mytidal.core.dj.MixMove
 import io.github.lnrdo.mytidal.core.dj.MixScript
 import io.github.lnrdo.mytidal.core.dj.MixStep
+import io.github.lnrdo.mytidal.core.dj.Lack
 import io.github.lnrdo.mytidal.core.dj.Recipe
 import io.github.lnrdo.mytidal.core.dj.Spot
 import io.github.lnrdo.mytidal.playback.dj.DjMix
@@ -47,8 +48,14 @@ import kotlin.math.ceil
 @Composable
 fun recipeName(recipe: Recipe): String = stringResource(when (recipe) {
     Recipe.BASS_SWAP -> R.string.recipe_bass; Recipe.FILTER_OUT -> R.string.recipe_filter; Recipe.LOWPASS_IN -> R.string.recipe_lowpass; Recipe.LOOP_INTRO -> R.string.recipe_loop
-    Recipe.TENSION -> R.string.recipe_tension; Recipe.ECHO_OUT -> R.string.recipe_echo; Recipe.STEMS -> R.string.recipe_stems; Recipe.BLEND -> R.string.recipe_blend
+    Recipe.TENSION -> R.string.recipe_tension; Recipe.ECHO_OUT -> R.string.recipe_echo; Recipe.STEMS -> R.string.recipe_stems; Recipe.BLEND -> R.string.recipe_blend; Recipe.LOOP_OUTRO -> R.string.recipe_hold
 })
+
+/** What a mix is short of gold for. */
+private fun lackWords(lack: Lack): Int = when (lack) {
+    Lack.BEATS -> R.string.lack_beats; Lack.BAR -> R.string.lack_bar; Lack.VOICES -> R.string.lack_voices; Lack.TEMPO -> R.string.lack_tempo; Lack.KEY -> R.string.lack_key; Lack.ENERGY -> R.string.lack_energy
+    Lack.GROOVE -> R.string.lack_groove; Lack.STYLE -> R.string.lack_style; Lack.PHRASE -> R.string.lack_phrase; Lack.UNKNOWN -> R.string.lack_unknown
+}
 
 /** What a step does, in words. */
 @Composable
@@ -94,6 +101,13 @@ fun MixWindow(ui: DjUi, tint: Color) {
         // The cues that D'JAI chose for this pair, and why the change is where it is.
         val spots = listOfNotNull(ui.exit?.let { exitWords(it) }, ui.entry?.let { entryWords(it) })
         if (spots.isNotEmpty()) Text(spots.joinToString(". ") + ".", Modifier.padding(top = 2.dp), fontFamily = AppFonts.body, fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .75f))
+        // Why something repeats: a loop is only made when the mix needs it.
+        when (ui.recipe) {
+            Recipe.LOOP_OUTRO -> R.string.loop_why_outro
+            Recipe.LOOP_INTRO -> if (ui.entry == Spot.VOICE) R.string.loop_why_voice else R.string.loop_why_intro
+            Recipe.TENSION -> R.string.loop_why_tension
+            else -> null
+        }?.let { Text(stringResource(it), Modifier.padding(top = 2.dp), fontFamily = AppFonts.body, fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .75f)) }
         val says = stringResource(R.string.mix_picture, ui.beats / 4)
         val ink = MaterialTheme.colorScheme.onSurface
         val paths = remember { List(4) { Path() } }
@@ -109,6 +123,10 @@ fun MixWindow(ui: DjUi, tint: Color) {
                 Text(if (bars <= 0) stringResource(R.string.step_at_start) else stringResource(R.string.step_in_bars, bars), fontFamily = AppFonts.mono, fontSize = 11.sp, color = ink.copy(alpha = .6f))
                 Text("  " + stepWords(step), fontFamily = AppFonts.body, fontSize = 12.sp, color = ink.copy(alpha = .8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+        ui.match?.let { match ->
+            val words = if (ui.gold) stringResource(R.string.match_gold, "%.0f".format(match * 100)) else ui.lack?.let { stringResource(R.string.match_short, "%.0f".format(match * 100), stringResource(lackWords(it))) }
+            if (words != null) Text(words, Modifier.padding(top = 8.dp), fontFamily = AppFonts.body, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (ui.gold) tint else ink.copy(alpha = .85f))
         }
         if (!mixing) {
             @Composable fun part(name: Int, score: Double?) = score?.let { stringResource(name) + " " + "%.0f%%".format(it * 100) }

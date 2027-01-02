@@ -22,6 +22,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import io.github.lnrdo.mytidal.OpenTuneApp
+import io.github.lnrdo.mytidal.core.dj.Pins
 import io.github.lnrdo.mytidal.core.*
 import io.github.lnrdo.mytidal.data.DownloadRequests
 import io.github.lnrdo.mytidal.data.DownloadWorker
@@ -465,6 +466,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // With shuffle on, the chosen track plays first and every other track is still to come, so that all of them take part.
         val queue = if (shuffled) listOf(tracks[start]) + tracks.filterIndexed { position, _ -> position != start } else tracks
         val items = queue.map(app.sources::unresolved).toMutableList()
+        DjMix.pins.value = emptyList()
         // The service shuffles the queue as it takes it in.
         if (shuffled) items[0] = items[0].buildUpon().setRequestMetadata(MediaItem.RequestMetadata.Builder()
             .setExtras(android.os.Bundle().apply { putBoolean(PlaybackCommands.ARG_SHUFFLE_QUEUE, true) }).build()).build()
@@ -538,22 +540,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val queued = (current + 1 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == track.id }
         if (queued != null) {
             if (!next) { notify(app.getString(R.string.notify_already_queued)); return }
-            // Play next on a song that is queued already moves it to the next place.
-            DjMix.pinnedNext = track.id
-            if (queued == current + 1) notify(app.getString(R.string.notify_plays_next))
-            else { player.moveMediaItem(queued, current + 1); notify(app.getString(R.string.notify_plays_next)) }
+            // Play next on a song that is queued already moves it to the next place, behind the ones that were put there before it.
+            val to = current + 1 + placeForPin(player, track.id)
+            if (track.id !in DjMix.pins.value) DjMix.pins.value = Pins.add(DjMix.pins.value, track.id)
+            // Taking it out from further up would make the others move up.
+            if (queued != to) player.moveMediaItem(queued, if (queued < to) to - 1 else to)
+            notify(app.getString(if (to == current + 1) R.string.notify_plays_next else R.string.notify_plays_after))
             return
         }
-        val index = if (next) player.currentMediaItemIndex + 1 else player.mediaItemCount
+        val index = if (next) current + 1 + placeForPin(player, track.id) else player.mediaItemCount
         player.addMediaItem(index, app.sources.unresolved(track))
-        if (next) DjMix.pinnedNext = track.id
+        if (next) DjMix.pins.value = Pins.add(DjMix.pins.value, track.id)
         // Undo takes the song out again, if it is still where it was put.
-        notify(app.getString(if (next) R.string.notify_plays_next else R.string.notify_added_queue)) {
+        notify(app.getString(if (!next) R.string.notify_added_queue else if (index == current + 1) R.string.notify_plays_next else R.string.notify_plays_after)) {
+            DjMix.unpin(track.id)
             controller?.let { p -> if (index < p.mediaItemCount && p.getMediaItemAt(index).mediaId == track.id) p.removeMediaItem(index) }
         }
     }
-    fun removeQueue(index: Int) { controller?.removeMediaItem(index) }
-    fun moveQueue(from: Int, to: Int) { controller?.let { if (to in 0 until it.mediaItemCount) it.moveMediaItem(from, to) } }
+    private fun placeForPin(player: Player, id: String): Int = Pins.place(DjMix.pins.value, (player.currentMediaItemIndex + 1 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }, id)
+    fun removeQueue(index: Int) { controller?.let { if (index in 0 until it.mediaItemCount) DjMix.unpin(it.getMediaItemAt(index).mediaId); it.removeMediaItem(index) } }
+    fun moveQueue(from: Int, to: Int) {
+        controller?.let {
+            if (to !in 0 until it.mediaItemCount || from !in 0 until it.mediaItemCount) return
+            val id = it.getMediaItemAt(from).mediaId
+            it.moveMediaItem(from, to)
+            // A song that is dragged right behind the one that plays is put next by hand; one that is dragged away from there is not any more.
+            DjMix.pins.value = if (to == it.currentMediaItemIndex + 1) Pins.first(DjMix.pins.value, id) else Pins.without(DjMix.pins.value, id)
+        }
+    }
     fun jumpTo(index: Int) { controller?.let { it.seekToDefaultPosition(index); it.play() } }
     fun clearQueue() { controller?.clearMediaItems() }
     /** Stops playback and empties the queue, which hides the mini player. */
@@ -988,7 +1002,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun persistQueue() {
         val player = controller ?: return
-        preferences.edit().putString("queue", JsonCodec.encodeTracks(ui.value.playback.queue))
+        preferences.edit().putString("pins", DjMix.pins.value.joinToString("\n")).putString("queue", JsonCodec.encodeTracks(ui.value.playback.queue))
             .putInt("index", player.currentMediaItemIndex.coerceAtLeast(0)).putLong("position", io.github.lnrdo.mytidal.playback.dj.SongClock.nowMs(player.currentMediaItem?.mediaId, player.currentPosition))
             .putBoolean("shuffle", player.shuffleModeEnabled).putInt("repeat", player.repeatMode).apply()
     }
@@ -1006,6 +1020,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.shuffleModeEnabled = shuffle
             it.setMediaItems(tracks.map(app.sources::unresolved), index, position)
             it.repeatMode = repeat
+            DjMix.pins.value = Pins.within(preferences.getString("pins", "").orEmpty().split('\n').filter(String::isNotEmpty), tracks.map { t -> t.id })
             ui.update { state -> state.copy(playback = state.playback.copy(source = preferences.getString("source", "").orEmpty())) }
         }
     }

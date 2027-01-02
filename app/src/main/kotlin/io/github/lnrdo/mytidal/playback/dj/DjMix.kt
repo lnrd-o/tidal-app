@@ -74,6 +74,8 @@ data class DjUi(
     val exit: io.github.lnrdo.mytidal.core.dj.Spot? = null, val entry: io.github.lnrdo.mytidal.core.dj.Spot? = null,
     /** The last transition that was made. */
     val last: LastMix? = null,
+    /** Whether the planned mix is a golden one, what it is short of when it is not, and whether the listener chose the next song. */
+    val gold: Boolean = false, val lack: io.github.lnrdo.mytidal.core.dj.Lack? = null, val pinned: Boolean = false,
 )
 
 data class MixCue(val kind: io.github.lnrdo.mytidal.core.dj.CueKind, val beat: Double)
@@ -197,8 +199,9 @@ object DjMix {
     /** What D'JAI has kept about a song: its tempo, key and energy when known, and whether its cue points are kept. */
     class SongInfo(val bpm: Double?, val key: String?, val energy: Double?, val cues: Boolean, val genre: io.github.lnrdo.mytidal.core.dj.MusicGenre? = null)
 
-    /** The id of the song that the listener chose to play next. D'JAI does not move it: it was asked for. */
-    @Volatile var pinnedNext: String? = null
+    /** The songs that the listener chose to play next, in order. D'JAI does not move them: they were asked for. */
+    val pins = MutableStateFlow<List<String>>(emptyList())
+    fun unpin(id: String?) { pins.value = io.github.lnrdo.mytidal.core.dj.Pins.without(pins.value, id) }
 
     /** The listener asked D'JAI to forget what it kept about songs. The service reads it. */
     val forgetRequests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)

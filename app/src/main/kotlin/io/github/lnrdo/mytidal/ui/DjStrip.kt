@@ -37,7 +37,7 @@ fun DjStrip(modifier: Modifier = Modifier) {
     val ui by DjMix.ui.collectAsStateWithLifecycle()
     if (ui.phase == DjPhase.OFF) return
     // The colour tells how good the mix is: white when it is not a really good one, cyan when it is good, gold when it is almost perfect.
-    val tint by animateColorAsState(matchColor(ui.match ?: ui.changedMatch, MaterialTheme.colorScheme.onSurface), tween(300), label = "djai-tint")
+    val tint by animateColorAsState(matchColor(ui.match ?: ui.changedMatch, MaterialTheme.colorScheme.onSurface, ui.gold), tween(300), label = "djai-tint")
     Column(modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(tint.copy(alpha = .08f)).border(1.dp, tint.copy(alpha = .45f), MaterialTheme.shapes.medium).padding(12.dp).testTag("djai-strip")) {
         DjHeader(ui, tint)
         if (ui.phase != DjPhase.WAITING) {
@@ -101,6 +101,7 @@ private fun DjHeader(ui: DjUi, tint: Color) {
     ui.changed?.let { title ->
         Text(stringResource(R.string.djai_changed, title, "%.0f".format((ui.changedMatch ?: 0.0) * 100)), Modifier.padding(top = 6.dp), fontFamily = AppFonts.body, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = tint, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
+    if (ui.pinned) Text(stringResource(R.string.djai_pinned), Modifier.padding(top = 6.dp), fontFamily = AppFonts.body, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = tint)
     if (ui.effects.isNotEmpty()) Text(stringResource(R.string.djai_effects, ui.effects), Modifier.padding(top = 4.dp), fontFamily = AppFonts.body, fontSize = 11.sp, letterSpacing = 1.2.sp, color = tint.copy(alpha = .8f))
     // The window under this says what the match is made of once the mix is planned.
     if (ui.steps.isEmpty()) ui.match?.let { match ->
@@ -108,12 +109,12 @@ private fun DjHeader(ui: DjUi, tint: Color) {
     }
 }
 
-/** Plain below 70 percent, cyan from 70 percent, gold from 90 percent. Without a match yet it is plain. Over light ground, where [ink] is dark, the colours are deep ones. */
-fun matchColor(match: Double?, ink: Color = Color.White): Color {
+/** Plain below 70 percent, cyan from 70 percent, and gold for a mix that is planned, reaches 90 percent and has all that gold asks for. Without a match yet it is plain. Over light ground, where [ink] is dark, the colours are deep ones. */
+fun matchColor(match: Double?, ink: Color = Color.White, gold: Boolean = false): Color {
     val dark = ink.luminance() > .5f
     return when {
         match == null -> ink
-        match >= MixPlanner.PERFECT_MATCH -> if (dark) Color(0xFFE3B341) else Color(0xFF7A5810)
+        gold -> if (dark) Color(0xFFE3B341) else Color(0xFF7A5810)
         match >= MixPlanner.MIN_MATCH -> if (dark) Color(0xFF22D3EE) else Color(0xFF0B6B80)
         else -> ink
     }

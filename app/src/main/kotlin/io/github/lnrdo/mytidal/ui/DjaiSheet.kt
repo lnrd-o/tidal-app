@@ -70,7 +70,7 @@ fun DjaiSheet(on: Boolean, neural: Boolean, trackId: String?, cues: List<io.gith
             // Facts in one line: how good the coming mix is, and where the rhythm model runs.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val match = ui.match
-                Fact(stringResource(R.string.djsheet_match), if (match != null) "%.0f%%".format(match * 100) else "—", matchColor(match, MaterialTheme.colorScheme.onSurface))
+                Fact(stringResource(R.string.djsheet_match), if (match != null) "%.0f%%".format(match * 100) else "—", matchColor(match, MaterialTheme.colorScheme.onSurface, ui.gold))
                 Spacer(Modifier.width(20.dp))
                 Fact(stringResource(R.string.djsheet_next), if (ui.phase == DjPhase.PLANNED) formatDuration(ui.startsInMs) else if (ui.phase == DjPhase.MIXING) stringResource(R.string.djai_mixing) else "—", MaterialTheme.colorScheme.onSurface)
                 val where = model.loaded

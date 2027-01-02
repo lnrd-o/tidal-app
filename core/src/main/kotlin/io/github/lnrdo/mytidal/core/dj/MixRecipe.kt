@@ -47,29 +47,34 @@ class MixScript(val beats: Double, val swap: Double, val steps: List<MixStep>) {
     private val stems = steps.filter { it.move == MixMove.STEM }
     /** The beat at which the next song starts at once, in place of growing under the other. */
     val cut: Double? = steps.firstOrNull { it.move == MixMove.CUT }?.from
+    private val cutAt = cut ?: Double.NaN
     /** The beats at which a loop or a cut starts or ends: the mixer meets these to the frame. */
     val edges: DoubleArray = (loops.flatMap { listOf(it.from, it.to) } + listOfNotNull(cut)).distinct().sorted().toDoubleArray()
 
     /** Six gains: low, middle and high of the song that leaves, then of the one that comes in. */
     fun gains(u: Double, g: DoubleArray) {
-        val c = cut
-        if (c == null) { MixCurves.gains(u, swap, g, 0.25 / beats); return }
+        val c = cutAt
+        if (c.isNaN()) { MixCurves.gains(u, swap, g, 0.25 / beats); return }
         val beat = u * beats
         val leaving = if (beat >= c) 0.0 else 1.0
         for (i in 0..2) { g[i] = leaving; g[i + 3] = if (beat >= c) 1.0 else 0.0 }
     }
 
     /** How far the high-pass of the song that leaves has closed, from 0 (off) to 1. It stays where its last step left it until the song is gone. */
-    fun highpassClosed(u: Double): Double = highs.maxOfOrNull { it.part(u * beats).pow(1.4) } ?: 0.0
+    fun highpassClosed(u: Double): Double = most(highs, u * beats)
     fun highpassHz(u: Double) = MixCurves.highpassAt(highpassClosed(u))
 
     /** How far the low-pass of the song that comes in is open, from 0 to 1. */
-    fun lowpassOpen(u: Double): Double = lows.minOfOrNull { it.part(u * beats).pow(1.6) } ?: 1.0
+    fun lowpassOpen(u: Double): Double = least(lows, u * beats)
     fun lowpassHz(u: Double) = MixCurves.lowpassAt(lowpassOpen(u))
+
+    // These run on the audio thread for every block: no iterator, no lambda and no boxed number.
+    private fun most(list: List<MixStep>, beat: Double): Double { var v = 0.0; for (i in list.indices) v = max(v, list[i].part(beat).pow(1.4)); return v }
+    private fun least(list: List<MixStep>, beat: Double): Double { var v = 1.0; for (i in list.indices) v = min(v, list[i].part(beat).pow(1.6)); return v }
 
     /** The loop that a song is in at [beat], or null. */
     fun loop(incoming: Boolean, beat: Double): MixStep? {
-        for (s in loops) if (s.incoming == incoming && beat >= s.from - EPSILON && beat < s.to - EPSILON) return s
+        for (i in loops.indices) { val s = loops[i]; if (s.incoming == incoming && beat >= s.from - EPSILON && beat < s.to - EPSILON) return s }
         return null
     }
 
@@ -115,6 +120,8 @@ class MixContext(
     val seed: Int = 0,
     /** Where D'JAI would leave this song, the best first, and where it would enter the next one. See [AutoCues.pair]. */
     val exits: List<MixSpot> = emptyList(), val entry: MixSpot? = null,
+    /** Whether the phone can keep the pitch of a song whose tempo is moved. */
+    val keyLock: Boolean = false,
 )
 
 /**
@@ -209,7 +216,7 @@ object RecipePlanner {
                     val enter = entry.frame
                     if (enter < c.firstIncoming) continue
                     val steps = steps(shape.recipe, blend, tail, loop, c)
-                    val plan = MixPlan(c.outgoing, c.incoming, start, enter, lengthOut, c.decision.speedIncoming, MixKind.BEAT, blend, tail, blend.toDouble() / total, dropEntry = entry.spot == Spot.DROP || entry.spot == Spot.CHORUS, recipe = shape.recipe, steps = steps, exit = anchor?.spot, entry = entry.spot)
+                    val plan = MixPlan(c.outgoing, c.incoming, start, enter, lengthOut, c.decision.speedIncoming, MixKind.BEAT, blend, tail, blend.toDouble() / total, dropEntry = entry.spot == Spot.DROP || entry.spot == Spot.CHORUS, recipe = shape.recipe, steps = steps, exit = anchor?.spot, entry = entry.spot, keyLock = c.keyLock)
                     val now = shape.bias + jitter(c, shape.recipe) + entry.cost + k * WAIT_COST + (anchor?.cost ?: if (anchors.isNotEmpty()) ANCHOR_COST else 0.0)
                     // The voices are only looked at where they can still change the choice.
                     if (now >= cost) continue

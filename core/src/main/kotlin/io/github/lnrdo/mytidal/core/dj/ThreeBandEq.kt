@@ -52,7 +52,7 @@ class BandSplit(rate: Int, lowHz: Double, highHz: Double) {
         return gainLow * low + gainMid * mid + gainHigh * high
     }
 
-    fun reset() { listOf(lowA, lowB, restA, restB, midA, midB, highA, highB).forEach(Biquad::reset) }
+    fun reset() { lowA.reset(); lowB.reset(); restA.reset(); restB.reset(); midA.reset(); midB.reset(); highA.reset(); highB.reset() }
 }
 
 /** A stereo three-band equalizer: the DJ's low, mid and high knobs, as gains between 0 (killed) and 1. */

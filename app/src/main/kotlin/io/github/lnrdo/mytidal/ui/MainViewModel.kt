@@ -212,7 +212,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             while (true) {
                 delay(500)
                 controller?.let { player ->
-                    clock.value = (DjMix.loopPositionMs() ?: player.currentPosition).coerceAtLeast(0)
+                    clock.value = io.github.lnrdo.mytidal.playback.dj.SongClock.nowMs(player.currentMediaItem?.mediaId, player.currentPosition)
                     bufferClock.value = player.bufferedPosition.coerceAtLeast(0)
                     // The whole screen reads this state, so it is written only when the quality or the length changed.
                     val current = ui.value.playback
@@ -526,7 +526,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             player.seekToNextMediaItem()
         }
     }
-    fun previous() { controller?.let { if (it.currentPosition > 3000) it.seekTo(0) else it.seekToPreviousMediaItem() } }
+    fun previous() { controller?.let { if (io.github.lnrdo.mytidal.playback.dj.SongClock.nowMs(it.currentMediaItem?.mediaId, it.currentPosition) > 3000) it.seekTo(0) else it.seekToPreviousMediaItem() } }
     fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
     fun toggleRepeat() { controller?.let { it.repeatMode = (it.repeatMode + 1) % 3 } }
     fun queue(track: Track, next: Boolean = false) {
@@ -989,7 +989,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun persistQueue() {
         val player = controller ?: return
         preferences.edit().putString("queue", JsonCodec.encodeTracks(ui.value.playback.queue))
-            .putInt("index", player.currentMediaItemIndex.coerceAtLeast(0)).putLong("position", player.currentPosition.coerceAtLeast(0))
+            .putInt("index", player.currentMediaItemIndex.coerceAtLeast(0)).putLong("position", io.github.lnrdo.mytidal.playback.dj.SongClock.nowMs(player.currentMediaItem?.mediaId, player.currentPosition))
             .putBoolean("shuffle", player.shuffleModeEnabled).putInt("repeat", player.repeatMode).apply()
     }
     private fun restoreQueue() {

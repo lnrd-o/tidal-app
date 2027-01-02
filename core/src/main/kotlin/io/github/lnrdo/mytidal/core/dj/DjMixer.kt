@@ -2,9 +2,9 @@ package io.github.lnrdo.mytidal.core.dj
 
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /** Where a deck gets its audio. The ring can be replaced, for example when the next track has another sample rate. */
@@ -35,6 +35,7 @@ class DjMixer(val outRate: Int = 48_000) {
         /** A jump is faded: the position that the deck left, and how many frames of the fade remain. */
         var fadeOld = 0.0
         var fadeLeft = 0
+        var fadeAlike = 0f
         /** The stage of the roll that the deck is in, or -1 before it. */
         var rollStage = -1
         /** The step of the transition whose loop the deck is in, or null. */
@@ -46,6 +47,15 @@ class DjMixer(val outRate: Int = 48_000) {
         var joinKeepsLoop = false
         var joinElapsed = 0.0
         var joinLeft = 0
+        /** How much faster than its own tempo the song plays, and how it gets back to it: [rampAt] of [rampLen] frames of the output have passed since [rampFrom]. */
+        var speed = 1.0
+        var rampFrom = 1.0
+        var rampLen = 0
+        var rampAt = 0
+        val lock = KeyLock()
+
+        /** The song is at its own tempo at once: it was sent to another place, or it is the one that the next mix leaves. */
+        fun settle() { if (lock.on) { if (loopLen <= 0.0) pos = lock.head; lock.stop() }; speed = 1.0; rampLen = 0 }
     }
 
     private val decks = arrayOf(Deck(), Deck())
@@ -72,6 +82,8 @@ class DjMixer(val outRate: Int = 48_000) {
 
     /** Turns the filter sweep on or off. */
     @Volatile var filters = true
+    /** Songs whose tempo is moved keep their pitch. Turned off while one plays, the song goes on at the same speed with the pitch of a record, without a click. */
+    @Volatile var keyLock = true
     private val bufA = FloatArray(BLOCK * 2)
     private val bufB = FloatArray(BLOCK * 2)
     private val g0 = DoubleArray(6)
@@ -99,9 +111,16 @@ class DjMixer(val outRate: Int = 48_000) {
         private set
 
     fun position(slot: Int) = if (slot == 0) position0 else position1
+    @Volatile private var speed0 = 1.0
+    @Volatile private var speed1 = 1.0
+    /** How fast the song of a deck goes now, where 1 is its own tempo. */
+    fun speed(slot: Int) = if (slot == 0) speed0 else speed1
+    /** For how many more frames of the output the song that is heard is on its way back to its own tempo. */
+    @Volatile var settling = 0
+        private set
 
     private fun post(action: () -> Unit) { commands.add(Runnable(action)) }
-    fun setSource(slot: Int, source: RingSource?) = post { val d = decks[slot]; d.source = source; if (source == null) { d.ring = null; d.level = 0f; d.starving = true } }
+    fun setSource(slot: Int, source: RingSource?) = post { val d = decks[slot]; d.source = source; if (source == null) { d.ring = null; d.level = 0f; d.starving = true; d.settle() } }
     fun setGain(slot: Int, gain: Float) = post { decks[slot].gain = gain }
     fun setPrimary(slot: Int) = post { primary = slot }
     fun setPlan(next: MixPlan?) = post { plan = next; mixFrame = -1; mixing = false; progress = 0f; clearLoops(); clearEcho() }
@@ -129,7 +148,9 @@ class DjMixer(val outRate: Int = 48_000) {
 
     /** Moves the deck to [target]. The sound that it was about to play fades out over a few milliseconds while the new one fades in. */
     private fun jump(d: Deck, target: Double) {
-        d.fadeOld = d.pos; d.fadeLeft = FADE_FRAMES
+        val r = d.ring
+        if (d.lock.on && r != null) d.lock.jump(r, target, r.rate.toDouble() / outRate)
+        else { d.fadeOld = d.pos; d.fadeLeft = FADE_FRAMES; d.fadeAlike = if (r == null) 0f else Cubic.alike(r, d.pos, target, (FADE_FRAMES * r.rate.toDouble() / outRate).toInt()) }
         d.pos = target
     }
 
@@ -148,7 +169,23 @@ class DjMixer(val outRate: Int = 48_000) {
         d.loopLen = 0.0
     }
     /** Ends the plan without finishing it. The deck [primarySlot] is heard afterwards. */
-    fun cancel(primarySlot: Int) = post { plan = null; mixFrame = -1; mixing = false; progress = 0f; primary = primarySlot; clearLoops(); clearEcho() }
+    fun cancel(primarySlot: Int) = post { plan = null; mixFrame = -1; mixing = false; progress = 0f; primary = primarySlot; clearLoops(); clearEcho()
+        decks[1 - primarySlot].settle()
+        decks[primarySlot].let { if (it.speed != 1.0 && it.rampLen == 0) back(it, CANCEL_RAMP_SECONDS * outRate) }
+    }
+
+    /** Lets a song go back to its own tempo over [frames] frames of the output, so slowly that nobody notices. */
+    private fun back(d: Deck, frames: Int) { if (d.speed == 1.0) d.settle() else { d.rampFrom = d.speed; d.rampLen = max(1, frames); d.rampAt = 0 } }
+
+    private fun ride(d: Deck, n: Int) {
+        if (d.rampLen > 0) {
+            d.rampAt += n
+            if (d.rampAt >= d.rampLen) { d.speed = 1.0; d.rampLen = 0 }
+            else { val x = d.rampAt.toDouble() / d.rampLen; d.speed = d.rampFrom + (1.0 - d.rampFrom) * x * x * (3 - 2 * x) }
+        }
+        // At its own tempo the sound is read as it is: where the head is, the song is.
+        if (d.speed == 1.0 && d.rampLen == 0 && d.lock.on && d.loopLen <= 0.0 && !d.lock.joining) d.settle()
+    }
 
     fun render(out: FloatArray, frames: Int) {
         while (true) { (commands.poll() ?: break).run() }
@@ -162,7 +199,7 @@ class DjMixer(val outRate: Int = 48_000) {
                 if (ring != null) {
                     val remain = p.startOutgoing - a.pos
                     if (remain <= 0.0 && !a.starving) startMix(p)
-                    else if (!a.starving) n = min(n, max(1, ceil(remain / (ring.rate.toDouble() / outRate)).toInt()))
+                    else if (!a.starving) n = min(n, max(1, ceil(remain / (ring.rate.toDouble() / outRate * a.speed)).toInt()))
                 }
             }
             val running = plan
@@ -182,9 +219,13 @@ class DjMixer(val outRate: Int = 48_000) {
         script = if (p.kind == MixKind.CROSSFADE) null else MixScript(p)
         sweepOut.reset(); sweepIn.reset()
         p.echo?.let { echo.reset(); echo.configure(it.delayFrames, it.feedback); echoTail = 0 }
+        decks[p.outgoing].settle()
         val b = decks[p.incoming]
         refresh(b)
+        b.settle()
         b.pos = p.startIncoming
+        b.speed = p.speedIncoming
+        if (p.keyLock && keyLock && p.speedIncoming != 1.0) b.lock.start(b.pos)
         b.starving = false
         // The incoming deck starts silent, so it can go through the equalizer at once. The outgoing deck moves into it over a few milliseconds.
         b.eqBlend = 1f
@@ -193,10 +234,10 @@ class DjMixer(val outRate: Int = 48_000) {
     /** Keeps the deck attached to the current ring of its source and moves its position past flushes and overwritten frames. */
     private fun refresh(d: Deck): PcmRing? {
         val r = d.source?.ring()
-        if (r !== d.ring) { d.joining = false; d.ring = r; if (r != null) { d.pos = r.discontinuity.toDouble(); d.starving = true } }
+        if (r !== d.ring) { d.joining = false; d.ring = r; d.settle(); if (r != null) { d.pos = r.discontinuity.toDouble(); d.starving = true } }
         if (r != null && d.joining && join(d, r)) return r
         if (r != null) {
-            if (r.discontinuity > d.pos) { d.pos = r.discontinuity.toDouble(); d.starving = true }
+            if (r.discontinuity > d.pos) { d.settle(); d.pos = r.discontinuity.toDouble(); d.starving = true }
             val oldest = r.oldest()
             if (d.pos < oldest) { d.pos = max(oldest.toDouble(), r.written - CUSHION_SECONDS * r.rate); d.starving = true }
         }
@@ -241,13 +282,14 @@ class DjMixer(val outRate: Int = 48_000) {
         else if (d.loopLen > 0.0) {
             // The song goes on from the end of the loop, also when the last frame has just turned back to its start.
             if (d.pos - d.loopStart < d.loopLen / 2) { d.pos += d.loopLen; d.fadeLeft = 0 }
+            if (d.lock.on && d.lock.head - d.loopStart < d.loopLen / 2) d.lock.shift(d.loopLen)
             d.loopLen = 0.0
         }
     }
 
     private fun ready(d: Deck, r: PcmRing, step: Double, n: Int): Boolean {
         val avail = (if (d.joining && r.discontinuity > d.joinMark && d.pos < r.discontinuity) r.discontinuity else r.written) - d.pos
-        val need = n * step + 3.0
+        val need = n * step + 3.0 + if (d.lock.on) d.lock.ahead * r.rate else 0.0
         return if (d.starving) avail >= need + CUSHION_SECONDS * r.rate else avail >= need
     }
 
@@ -259,8 +301,8 @@ class DjMixer(val outRate: Int = 48_000) {
         val step = ring.rate.toDouble() / outRate
         val t = timeline(d)
         val beat = roll.beatFrames
-        val boundaries = doubleArrayOf(roll.startFrame, roll.startFrame + beat, roll.startFrame + 1.5 * beat, roll.endFrame)
-        val next = boundaries.firstOrNull { it > t } ?: return n
+        val next = if (roll.startFrame > t) roll.startFrame else if (roll.startFrame + beat > t) roll.startFrame + beat else if (roll.startFrame + 1.5 * beat > t) roll.startFrame + 1.5 * beat
+            else if (roll.endFrame > t) roll.endFrame else return n
         return min(n, max(1, ceil((next - t) / step).toInt()))
     }
 
@@ -289,17 +331,32 @@ class DjMixer(val outRate: Int = 48_000) {
     private fun fetch(d: Deck, r: PcmRing, step: Double, n: Int, buf: FloatArray) {
         var pos = d.pos
         val looping = d.loopLen > 0.0
+        if (d.lock.on) {
+            if (keyLock) {
+                d.lock.fetch(r, pos, step, r.rate.toDouble() / outRate, n, buf, d.loopStart, d.loopEnd, d.loopLen)
+                pos += n * step
+                if (looping) { while (pos >= d.loopEnd) pos -= d.loopLen; d.shadow += n * step }
+                d.pos = pos
+                return
+            }
+            // The phone cannot keep up, or is hot: from here on the song is read like a record, at the speed that it has.
+            d.fadeOld = d.lock.head; d.fadeLeft = FADE_FRAMES; d.fadeAlike = Cubic.alike(r, d.fadeOld, pos, (FADE_FRAMES * step).toInt())
+            d.lock.stop()
+        }
         for (i in 0 until n) {
             if (looping && pos >= d.loopEnd) {
                 // The loop wraps: the frames after its end fade out while its start fades in.
                 d.fadeOld = pos; d.fadeLeft = FADE_FRAMES
+                d.fadeAlike = Cubic.alike(r, pos, pos - d.loopLen, (FADE_FRAMES * step).toInt())
                 pos -= d.loopLen
             }
-            var l = sampleLeft(r, pos); var rr = sampleRight(r, pos)
+            var l = Cubic.left(r, pos); var rr = Cubic.right(r, pos)
             if (d.fadeLeft > 0) {
                 val w = d.fadeLeft.toFloat() / FADE_FRAMES
-                l = l * (1 - w) + sampleLeft(r, d.fadeOld) * w
-                rr = rr * (1 - w) + sampleRight(r, d.fadeOld) * w
+                // Sounds that are alike add up by themselves; others are faded with equal power, so that the level does not dip.
+                val level = 1f / sqrt((1 - w) * (1 - w) + w * w + 2 * (1 - w) * w * d.fadeAlike)
+                l = (l * (1 - w) + Cubic.left(r, d.fadeOld) * w) * level
+                rr = (rr * (1 - w) + Cubic.right(r, d.fadeOld) * w) * level
                 d.fadeOld += step; d.fadeLeft--
             }
             buf[i * 2] = l
@@ -310,23 +367,6 @@ class DjMixer(val outRate: Int = 48_000) {
         if (looping) d.shadow += n * step
     }
 
-    private fun sampleLeft(r: PcmRing, pos: Double): Float {
-        val base = floor(pos).toLong(); val t = (pos - base).toFloat()
-        return cubic(r.left(if (base > 0) base - 1 else 0L), r.left(base), r.left(base + 1), r.left(base + 2), t)
-    }
-
-    private fun sampleRight(r: PcmRing, pos: Double): Float {
-        val base = floor(pos).toLong(); val t = (pos - base).toFloat()
-        return cubic(r.right(if (base > 0) base - 1 else 0L), r.right(base), r.right(base + 1), r.right(base + 2), t)
-    }
-
-    private fun cubic(p0: Float, p1: Float, p2: Float, p3: Float, t: Float): Float {
-        val a = -0.5f * p0 + 1.5f * p1 - 1.5f * p2 + 0.5f * p3
-        val b = p0 - 2.5f * p1 + 2f * p2 - 0.5f * p3
-        val c = -0.5f * p0 + 0.5f * p2
-        return ((a * t + b) * t + c) * t + p1
-    }
-
     private fun renderBlock(out: FloatArray, offset: Int, n: Int) {
         val p = plan
         val running = p != null && mixFrame >= 0
@@ -334,14 +374,13 @@ class DjMixer(val outRate: Int = 48_000) {
         val ringA = refresh(first)
         val second = if (running) decks[p!!.incoming] else null
         val ringB = if (second != null) refresh(second) else null
-        val stepA = if (ringA != null) ringA.rate.toDouble() / outRate else 1.0
-        var u0 = 0.0; var u1 = 0.0; var speed = 1.0
+        val stepA = if (ringA != null) ringA.rate.toDouble() / outRate * first.speed else 1.0
+        var u0 = 0.0; var u1 = 0.0
         if (running) {
             val len = p!!.lengthOut.toDouble()
             u0 = mixFrame / len; u1 = (mixFrame + n) / len
-            speed = MixCurves.speed((u0 + u1) / 2, p.speedIncoming, p.swap)
         }
-        val stepB = if (ringB != null) ringB.rate.toDouble() / outRate * speed else 1.0
+        val stepB = if (ringB != null) ringB.rate.toDouble() / outRate * second!!.speed else 1.0
 
         if (running && ringA != null) p!!.roll?.let { applyRoll(it, first) }
         val moves = if (running) script else null
@@ -450,10 +489,15 @@ class DjMixer(val outRate: Int = 48_000) {
                 // The echo of the outgoing song goes on after the transition for a few seconds.
                 if (ringing) echoTail = ECHO_TAIL_SECONDS * outRate
                 eq[p.outgoing].reset(); sweepOut.reset(); sweepIn.reset()
+                // The other song is gone: now this one may go back to its own tempo.
+                back(decks[p.incoming], p.releaseFrames)
                 finishedSeq++
             }
         }
+        else if (!running && okA) ride(first, n)
         position0 = decks[0].pos; position1 = decks[1].pos
+        speed0 = decks[0].speed; speed1 = decks[1].speed
+        settling = decks[primary].let { it.rampLen - min(it.rampAt, it.rampLen) }
     }
 
     private fun lerp(a: Double, b: Double, f: Double) = a + (b - a) * f
@@ -480,6 +524,8 @@ class DjMixer(val outRate: Int = 48_000) {
         private const val FADE_FRAMES = 240
         /** The equalizer is moved into or out of in about 20 ms at 48 kHz. */
         private const val EQ_FADE = 1f / 1024f
+        /** A mix that is stopped halfway leaves a song that is still fast or slow: it is at its own tempo after so many seconds. */
+        private const val CANCEL_RAMP_SECONDS = 10
         private const val KNEE = 0.98f
     }
 }

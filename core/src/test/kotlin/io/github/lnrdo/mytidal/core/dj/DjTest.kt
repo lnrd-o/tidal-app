@@ -178,7 +178,6 @@ class DjTest {
             MixCurves.gains(1.0, swap, g)
             assertEquals(0.0, g[1], 1e-9); assertEquals(0.0, g[2], 1e-9); assertEquals(1.0, g[4], 1e-9); assertEquals(1.0, g[5], 1e-9)
         }
-        assertEquals(1.04, MixCurves.speed(0.3, 1.04, 0.5), 1e-9); assertEquals(1.0, MixCurves.speed(1.0, 1.04, 0.5), 1e-9)
         // The low-pass on the incoming track opens during the blend and is wide open at the swap. The high-pass on the outgoing one closes after it.
         assertTrue(MixCurves.lowpassHz(0.0, 0.5) < 300.0); assertTrue(MixCurves.lowpassHz(0.5, 0.5) >= SweepFilter.OPEN_HZ)
         assertTrue(MixCurves.highpassHz(0.5, 0.5) <= SweepFilter.CLOSED_HZ); assertTrue(MixCurves.highpassHz(1.0, 0.5) > 3000.0)

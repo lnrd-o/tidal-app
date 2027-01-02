@@ -194,9 +194,6 @@ object DjMix {
     val loop = MutableStateFlow<DeckLoop?>(null)
     val actions = kotlinx.coroutines.flow.MutableSharedFlow<DeckAction>(extraBufferCapacity = 16)
 
-    /** Where the song is heard while it loops: the player runs on, so its own position is not it. Null without a loop. */
-    fun loopPositionMs(): Long? = if (loop.value == null) null else songGrid.value?.let { msOf(sessionSlot, it.song, mixer.position(sessionSlot))?.toLong() }
-
     /** What D'JAI has kept about a song: its tempo, key and energy when known, and whether its cue points are kept. */
     class SongInfo(val bpm: Double?, val key: String?, val energy: Double?, val cues: Boolean, val genre: io.github.lnrdo.mytidal.core.dj.MusicGenre? = null)
 
@@ -229,6 +226,9 @@ object DjMix {
 /** Plays what the mixer renders through an audio track of its own. */
 class DjOutput {
     @Volatile private var running = false
+    /** How much of the time that a block lasts is needed to make it, as an average of the last second or so. Near 1 the sound breaks up. */
+    @Volatile var load = 0f
+        private set
     private var thread: Thread? = null
 
     fun start() {
@@ -277,7 +277,9 @@ class DjOutput {
             try {
                 track.play()
                 while (running && layout() == key) {
+                    val began = System.nanoTime()
                     DjMix.mixer.render(buffer, chunk)
+                    load += ((System.nanoTime() - began) * 1e-9f * rate / chunk - load) * .01f
                     if (AudioSpectrum.enabled) for (i in 0 until chunk) AudioSpectrum.write((buffer[i * 2] + buffer[i * 2 + 1]) * 0.5f, rate)
                     val out: FloatArray
                     if (upmixer == null) out = buffer else {

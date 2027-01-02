@@ -46,8 +46,28 @@ data class MixPlan(
     val steps: List<MixStep> = emptyList(),
     /** Where the one song is left and the other is entered, when D'JAI chose it. */
     val exit: Spot? = null, val entry: Spot? = null,
+    /** True when the incoming song keeps its pitch while its tempo is moved. See [KeyLock]. */
+    val keyLock: Boolean = false,
 ) {
     val beats: Int get() = blendBeats + tailBeats
+
+    /** How long the incoming song takes to go back to its own tempo once the other is gone, in frames of the output: 16 beats for a small change, up to 64 for the largest. */
+    val releaseFrames: Int get() = MixSync.releaseFrames(speedIncoming, lengthOut.toDouble() / beats.coerceAtLeast(1))
+}
+
+/** How a song is brought to the tempo of another and let go again. */
+object MixSync {
+    private const val LEAST_BEATS = 16
+    private const val MOST_BEATS = 64
+
+    fun releaseBeats(speed: Double): Double = if (speed == 1.0) 0.0 else LEAST_BEATS + (MOST_BEATS - LEAST_BEATS) * min(1.0, abs(speed - 1.0) / MixPlanner.MAX_TEMPO_LOCKED)
+    fun releaseFrames(speed: Double, beatFrames: Double): Int = (releaseBeats(speed) * beatFrames).roundToInt()
+
+    /**
+     * How many seconds of the incoming song must be ready beyond the usual, so that it does not run dry: its player decodes at the speed of the clock while it is heard
+     * faster, during a mix of [mixSeconds] and on the way back.
+     */
+    fun extraSeconds(speed: Double, mixSeconds: Double, beatSeconds: Double): Double = if (speed <= 1.0) 0.0 else (speed - 1.0) * (mixSeconds + releaseBeats(speed) * beatSeconds / 2)
 }
 
 /**
@@ -116,19 +136,6 @@ object MixCurves {
     /** The cutoffs of the two filters for how far they have moved. */
     fun highpassAt(closed: Double) = HIGH_START_HZ * Math.pow(HIGH_END_HZ / HIGH_START_HZ, closed)
     fun lowpassAt(open: Double) = LOW_START_HZ * Math.pow(LOW_END_HZ / LOW_START_HZ, open)
-
-    /**
-     * The tempo factor of the incoming track: its matched value while the outgoing track can still be heard, then easing back to its own tempo over the end of
-     * the tail. Easing from the swap on would pull the beats of the two songs apart while both play, and they would flam.
-     */
-    fun speed(u: Double, speed: Double, swap: Double): Double {
-        val s = swap.coerceIn(0.2, 0.8)
-        val held = s + SPEED_HOLD * (1 - s)
-        return if (u <= held) speed else speed + (1.0 - speed) * smooth(((u - held) / (1 - held)).coerceIn(0.0, 1.0))
-    }
-
-    /** The share of the tail that the incoming track stays at the matched tempo. */
-    private const val SPEED_HOLD = 0.7
 
     private fun smooth(x: Double): Double { val t = x.coerceIn(0.0, 1.0); return t * t * (3 - 2 * t) }
 }
@@ -216,7 +223,9 @@ object MixPlanner {
     const val GROOVE_CLASH = 0.10
     const val GROOVE_LONG = 0.06
     const val MIN_CONFIDENCE = 0.3f
+    /** How far a song is moved from its tempo when its pitch moves with it, and how far when it keeps its pitch. */
     const val MAX_TEMPO_CHANGE = 0.06
+    const val MAX_TEMPO_LOCKED = 0.08
     /** Two tracks further apart than this on the energy scale of 1 to 10 are not matched on the beat. */
     const val MAX_ENERGY_GAP = 4.5
     /** Within this gap the long, 32-beat blend feels natural. */
@@ -271,7 +280,7 @@ object MixPlanner {
     fun rankBonus(kind: MixKind, beatFirst: Boolean) = if (beatFirst && kind == MixKind.BEAT) BEAT_BONUS else 0.0
 
     /** Decides how to mix: matching the beats when both tracks have a clear grid, their tempos are within 6 percent and their energies are close. [rising] says that the set climbs. */
-    fun decide(outgoing: TrackSummary, incoming: TrackSummary, rateOutgoing: Int, rateIncoming: Int, rising: Boolean = false): MixDecision {
+    fun decide(outgoing: TrackSummary, incoming: TrackSummary, rateOutgoing: Int, rateIncoming: Int, rising: Boolean = false, maxTempo: Double = MAX_TEMPO_CHANGE): MixDecision {
         val a = outgoing.beat; val b = incoming.beat
         val eo = outgoing.energy; val ei = incoming.energy
         val key = Camelot.compatibility(outgoing.camelot, incoming.camelot, rising && eo != null && ei != null && ei >= eo)
@@ -288,18 +297,18 @@ object MixPlanner {
             // A song at twice or half the tempo of the other is mixed beat on beat too, read at half or double time: drum and bass over hip-hop, or 64 into 128.
             // It must be a clear grid on both sides, as a wrong octave is worse than no beat mix at all.
             val factor = when {
-                abs(plain - 1.0) <= MAX_TEMPO_CHANGE -> 1.0
+                abs(plain - 1.0) <= maxTempo -> 1.0
                 // The incoming beats are half as long: it is the faster song, read at half time.
-                a.confidence >= OCTAVE_CONFIDENCE && b.confidence >= OCTAVE_CONFIDENCE && abs(plain * 2 - 1.0) <= MAX_TEMPO_CHANGE -> 2.0
+                a.confidence >= OCTAVE_CONFIDENCE && b.confidence >= OCTAVE_CONFIDENCE && abs(plain * 2 - 1.0) <= maxTempo -> 2.0
                 // The incoming beats are twice as long: the slower song, read at double time.
-                a.confidence >= OCTAVE_CONFIDENCE && b.confidence >= OCTAVE_CONFIDENCE && abs(plain / 2 - 1.0) <= MAX_TEMPO_CHANGE -> 0.5
+                a.confidence >= OCTAVE_CONFIDENCE && b.confidence >= OCTAVE_CONFIDENCE && abs(plain / 2 - 1.0) <= maxTempo -> 0.5
                 else -> 1.0
             }
             // At half time the incoming beat is two of its own: it plays at the speed that puts two of its beats on one of the outgoing song.
             val speed = plain * factor
             // A mix at half or double time is a little less natural than one at the same tempo.
-            val tempoScore = (1.0 - abs(speed - 1.0) / MAX_TEMPO_CHANGE).coerceIn(0.0, 1.0) * (if (factor == 1.0) 1.0 else OCTAVE_SCORE)
-            if (abs(speed - 1.0) <= MAX_TEMPO_CHANGE && (gap == null || gap <= MAX_ENERGY_GAP) && (swingGap == null || swingGap <= GROOVE_CLASH)) {
+            val tempoScore = (1.0 - abs(speed - 1.0) / maxTempo).coerceIn(0.0, 1.0) * (if (factor == 1.0) 1.0 else OCTAVE_SCORE)
+            if (abs(speed - 1.0) <= maxTempo && (gap == null || gap <= MAX_ENERGY_GAP) && (swingGap == null || swingGap <= GROOVE_CLASH)) {
                 // Two worlds of style layered for a long time sound muddy: a jump between families gets the short blend.
                 val long = (gap == null || gap <= LONG_BLEND_GAP) && (swingGap == null || swingGap <= GROOVE_LONG) && factor == 1.0 && (genre == null || genre >= LONG_GENRE)
                 return MixDecision(MixKind.BEAT, speed, key, a.bpm, b.bpm, eo, ei, energyScore, tempoScore, if (long) 32 else 16, groove, genre, factor, sure)

@@ -126,7 +126,7 @@ class CarDisplay(
             val mode = app.settings.state.value.carDisplay
             val p = player()
             val item = p.currentMediaItem
-            if (item != null) { anchorPos = p.currentPosition; anchorAt = SystemClock.elapsedRealtime(); playingNow = p.isPlaying; anchorDuration = p.duration.coerceAtLeast(0L) }
+            if (item != null) { anchorPos = io.github.lnrdo.mytidal.playback.dj.SongClock.nowMs(item.mediaId, p.currentPosition); anchorAt = SystemClock.elapsedRealtime(); playingNow = p.isPlaying; anchorDuration = p.duration.coerceAtLeast(0L) }
             // What the screens that the app draws itself need: the song, its lyrics and its cover, loaded as soon as the song changes.
             if (surfaceUsers > 0 && item != null && loadedId != item.mediaId) load(item)
             // The picture for the cover (a car's media screen, the notification) is separate: it is off with no car and no screen, with the choice at "the cover only",
@@ -142,7 +142,8 @@ class CarDisplay(
             if (loadedId != item.mediaId) load(item)
             if (loadedId != item.mediaId) { delay(500); continue }
             val shown = lines
-            val active = shown?.indexOfLast { it.timeMs <= p.currentPosition } ?: -1
+            val heard = io.github.lnrdo.mytidal.playback.dj.SongClock.nowMs(p.currentMediaItem?.mediaId, p.currentPosition)
+            val active = shown?.indexOfLast { it.timeMs <= heard } ?: -1
             val bars = mode >= 2
             if (!bars && (shown == null || shown.isEmpty())) { delay(1_000); continue }
             if (bars && !watching) { AudioSpectrum.watch(); watching = true }

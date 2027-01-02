@@ -5,6 +5,7 @@ import io.github.lnrdo.mytidal.OpenTuneApp
 import io.github.lnrdo.mytidal.core.AudioQuality
 import io.github.lnrdo.mytidal.core.JsonCodec
 import io.github.lnrdo.mytidal.core.Problem
+import io.github.lnrdo.mytidal.core.dj.BeatMark
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -40,6 +41,7 @@ class BackupManager(private val app: OpenTuneApp) {
                     if (!id.startsWith("local:")) put(id, JSONArray(cues.map { JSONObject().put("slot", it.slot).put("atMs", it.atMs).put("name", it.name).put("mark", it.mark) }))
                 }
             })
+            put("beatMarks", BeatMarkBackup.encode(app.library.allMarks()))
             put("plays", JSONArray().apply {
                 app.library.exportPlays().filterNot { it.track.isFile }.forEach {
                     put(JSONObject().put("track", JsonCodec.encodeTrack(it.track)).put("playedAt", it.playedAt).put("listenedMs", it.listenedMs))
@@ -92,11 +94,29 @@ class BackupManager(private val app: OpenTuneApp) {
                 }
             }
         }
+        // For each place of a song the later mark stays, and the beats that are known are counted from it at once.
+        for ((id, marks) in BeatMarkBackup.decode(json.optJSONObject("beatMarks"))) kotlinx.coroutines.runBlocking { app.beats.restoreMarks(id, marks) }
         val plays = json.optJSONArray("plays")?.let { array ->
             app.library.importPlays((0 until array.length()).map { position ->
                 array.getJSONObject(position).let { LibraryStore.PlayEntry(JsonCodec.decodeTrack(it.getJSONObject("track")), it.getLong("playedAt"), it.getLong("listenedMs")) }
             })
         } ?: 0
         return Summary(playlists, plays)
+    }
+}
+
+/** The places where the listener said "this is the one", as they are written in a backup. Files of the device cannot be restored, so theirs are left out. */
+object BeatMarkBackup {
+    fun encode(all: Map<String, List<BeatMark>>): JSONObject = JSONObject().apply {
+        for ((id, marks) in all) if (!id.startsWith("local:")) put(id, JSONArray(marks.map {
+            JSONObject().put("beat1Ms", it.atMs).put("source", BeatMark.SOURCE).put("annotation", it.annotation).put("markedAt", it.markedAt)
+        }))
+    }
+
+    fun decode(json: JSONObject?): Map<String, List<BeatMark>> = buildMap {
+        for (id in json?.keys() ?: return@buildMap) {
+            val list = json.optJSONArray(id) ?: continue
+            put(id, (0 until list.length()).mapNotNull { list.optJSONObject(it) }.filter { it.optLong("beat1Ms", -1) >= 0 }.map { BeatMark(it.getLong("beat1Ms"), it.optLong("markedAt"), it.optInt("annotation", 1)) })
+        }
     }
 }

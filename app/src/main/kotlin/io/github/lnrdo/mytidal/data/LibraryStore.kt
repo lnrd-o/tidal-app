@@ -8,6 +8,9 @@ import io.github.lnrdo.mytidal.core.JsonCodec
 import io.github.lnrdo.mytidal.core.LocalPlaylist
 import io.github.lnrdo.mytidal.core.DocumentKey
 import io.github.lnrdo.mytidal.core.Track
+import io.github.lnrdo.mytidal.core.dj.BeatMark
+import io.github.lnrdo.mytidal.core.dj.BeatRows
+import io.github.lnrdo.mytidal.core.dj.SongBeats
 import io.github.lnrdo.mytidal.core.isDeviceId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,7 +18,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-class LibraryStore(context: Context, databaseName: String = "library.db") : SQLiteOpenHelper(context, databaseName, null, 10) {
+class LibraryStore(context: Context, databaseName: String = "library.db") : SQLiteOpenHelper(context, databaseName, null, 11), BeatRows {
     private val revision = MutableStateFlow(0L)
     val changes = revision.asStateFlow()
     private val cueRevision = MutableStateFlow(0L)
@@ -34,6 +37,7 @@ class LibraryStore(context: Context, databaseName: String = "library.db") : SQLi
         createDownloadFileTables(db)
         createCueTables(db)
         createHotCueTables(db)
+        createBeatTables(db)
     }
     override fun onConfigure(db: SQLiteDatabase) { db.setForeignKeyConstraintsEnabled(true); db.enableWriteAheadLogging() }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -68,6 +72,7 @@ class LibraryStore(context: Context, databaseName: String = "library.db") : SQLi
             createCueTables(db)
         }
         if (oldVersion < 10) createHotCueTables(db)
+        if (oldVersion < 11) createBeatTables(db)
     }
 
     /** A file on the device is known by the document it came from. [version] says how it was read, [direct] says that the listener added it by hand. */
@@ -81,6 +86,65 @@ class LibraryStore(context: Context, databaseName: String = "library.db") : SQLi
     private fun createHotCueTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE hot_cues (track_id TEXT NOT NULL, slot INTEGER NOT NULL, at_ms INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', mark INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(track_id, slot))")
     }
+
+    /**
+     * The beats that the analysis found (song_beats) and the marks of the listener (beat_marks). They are two tables on purpose: the analysis writes only the first,
+     * which can be worked out again and is cleaned when it grows. The second is only ever changed by the listener or by a backup of theirs.
+     */
+    private fun createBeatTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE song_beats (track_id TEXT PRIMARY KEY, version INTEGER NOT NULL, source TEXT NOT NULL, payload BLOB NOT NULL, size INTEGER NOT NULL, used_at INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX song_beats_used ON song_beats(used_at DESC)")
+        db.execSQL("CREATE TABLE beat_marks (track_id TEXT NOT NULL, beat_1_manual_ms INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'MANUAL', locked INTEGER NOT NULL DEFAULT 1, annotation_version INTEGER NOT NULL, marked_at INTEGER NOT NULL, PRIMARY KEY(track_id, beat_1_manual_ms))")
+    }
+
+    @Synchronized override fun beats(song: String): SongBeats? = readableDatabase.rawQuery("SELECT payload, version, source FROM song_beats WHERE track_id=?", arrayOf(song)).use {
+        if (it.moveToFirst()) SongBeats.decode(it.getBlob(0), it.getInt(1), it.getString(2)) else null
+    }
+
+    @Synchronized override fun saveBeats(song: String, beats: SongBeats, usedAt: Long) {
+        val payload = beats.encode()
+        writableDatabase.insertWithOnConflict("song_beats", null, ContentValues().apply {
+            put("track_id", song); put("version", beats.version); put("source", beats.source); put("payload", payload); put("size", payload.size); put("used_at", usedAt)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    @Synchronized override fun touchBeats(song: String, usedAt: Long) { writableDatabase.update("song_beats", ContentValues().apply { put("used_at", usedAt) }, "track_id=?", arrayOf(song)) }
+
+    @Synchronized override fun pruneBeats(maxSongs: Int, maxBytes: Long, keep: Set<String>): Int {
+        val drop = ArrayList<String>()
+        readableDatabase.rawQuery("SELECT track_id, size FROM song_beats ORDER BY used_at DESC", null).use { c ->
+            var songs = 0; var bytes = 0L
+            while (c.moveToNext()) { songs++; bytes += c.getInt(1); if ((songs > maxSongs || bytes > maxBytes) && c.getString(0) !in keep) drop.add(c.getString(0)) }
+        }
+        if (drop.isEmpty()) return 0
+        val db = writableDatabase
+        db.beginTransaction()
+        try { for (id in drop) db.delete("song_beats", "track_id=?", arrayOf(id)); db.setTransactionSuccessful() } finally { db.endTransaction() }
+        return drop.size
+    }
+
+    @Synchronized override fun marks(song: String): List<BeatMark> = readableDatabase.rawQuery(
+        "SELECT beat_1_manual_ms, marked_at, annotation_version FROM beat_marks WHERE track_id=? ORDER BY beat_1_manual_ms", arrayOf(song)).use { c ->
+        buildList { while (c.moveToNext()) add(BeatMark(c.getLong(0), c.getLong(1), c.getInt(2))) }
+    }
+
+    /** Puts [marks] in place of the marks of a song, all or none. */
+    @Synchronized override fun setMarks(song: String, marks: List<BeatMark>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("beat_marks", "track_id=?", arrayOf(song))
+            for (m in marks) db.insertOrThrow("beat_marks", null, ContentValues().apply {
+                put("track_id", song); put("beat_1_manual_ms", m.atMs); put("source", BeatMark.SOURCE); put("locked", 1); put("annotation_version", m.annotation); put("marked_at", m.markedAt)
+            })
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    /** All the marks of the listener, by song, for the backup. */
+    @Synchronized fun allMarks(): Map<String, List<BeatMark>> = readableDatabase.rawQuery("SELECT DISTINCT track_id FROM beat_marks ORDER BY track_id", null).use { c ->
+        buildList { while (c.moveToNext()) add(c.getString(0)) }
+    }.associateWith(::marks)
 
     @Synchronized fun hotCues(trackId: String): List<io.github.lnrdo.mytidal.core.dj.HotCue> = readableDatabase.rawQuery(
         "SELECT slot, at_ms, name, mark FROM hot_cues WHERE track_id=? ORDER BY slot", arrayOf(trackId)).use { c -> buildList { while (c.moveToNext()) add(io.github.lnrdo.mytidal.core.dj.HotCue(c.getInt(0), c.getLong(1), c.getString(2), c.getInt(3))) } }

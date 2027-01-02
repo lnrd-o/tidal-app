@@ -17,6 +17,8 @@ class OpenTuneApp : Application() {
     val sessions by lazy { SecureSessionStore(this) }
     val settings by lazy { AppSettings(this) }
     val library by lazy { LibraryStore(this) }
+    /** The beats of the songs, with the corrections of the listener. */
+    val beats by lazy { io.github.lnrdo.mytidal.core.dj.BeatLibrary(library, kotlinx.coroutines.Dispatchers.IO) }
     val updates by lazy {
         // A development build can be pointed at another address, to try an update from a server on the computer (adb shell run-as: files "debug" preference updateAddress).
         val other = if (BuildConfig.DEBUG) getSharedPreferences("debug", MODE_PRIVATE).getString("updateAddress", null) else null
